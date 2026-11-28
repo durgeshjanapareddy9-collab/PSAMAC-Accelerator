@@ -1,0 +1,30 @@
+library,quantity,n,spearman,kendall,count,front_45nm,front_sky130,both,jaccard,residual_sigma_log,jaccard_p05,jaccard_p95,fraction,median_area_change_pct
+e8b,area,500,0.9477323165240452,0.8080529399549727,,,,,,,,,,
+e8b,delay,500,0.9490885071357258,0.803023665087633,,,,,,,,,,
+e8b,power,500,0.9818121091409086,0.8938958294083719,,,,,,,,,,
+e8b,"area sign flips (saves in 45nm, costs on sky130)",500,,,1.0,,,,,,,,,
+e8b,Pareto front (MED vs area) overlap,423,,,,37.0,51.0,15.0,0.2054794520547945,,,,,
+e8b,near-Pareto (within 2% area) overlap,423,,,,92.0,106.0,52.0,0.3561643835616438,,,,,
+e8b,near-Pareto (within 5% area) overlap,423,,,,149.0,167.0,113.0,0.5566502463054187,,,,,
+e8b,null: front Jaccard from scatter alone,423,,,,,,,0.10678229263990137,0.14282564588975843,0.0425531914893617,0.17039777983348744,,
+evo,area,36,0.9850054721471538,0.9102465142937989,,,,,,,,,,
+evo,delay,35,0.8583447875355866,0.7226777648690161,,,,,,,,,,
+evo,power,35,0.969255552485461,0.8679565727455155,,,,,,,,,,
+evo,"area sign flips (saves in 45nm, costs on sky130)",36,,,2.0,,,,,,,,,
+evo,Pareto front (MED vs area) overlap,35,,,,19.0,23.0,18.0,0.75,,,,,
+evo,near-Pareto (within 2% area) overlap,35,,,,22.0,26.0,22.0,0.8461538461538461,,,,,
+evo,near-Pareto (within 5% area) overlap,35,,,,24.0,26.0,24.0,0.9230769230769231,,,,,
+evo,null: front Jaccard from scatter alone,35,,,,,,,0.5670500745440676,0.17315617406972098,0.42857142857142855,0.7142857142857143,,
+all pool,delay rank tt vs ss_100C_1v60,537,0.9989144715480425,0.9773970841014645,,,,,,,,,,
+all pool,delay rank tt vs ff_n40C_1v95,537,0.9975982634329899,0.9624869820897004,,,,,,,,,,
+all pool,"iso-delay (ppa_iso2500): exact 1774.2->1858.0 um^2, 4.192->3.072 ns; designs reaching it",538,,,270.0,,,,,,,,,
+bam,iso-delay: fraction reaching exact's period,28,,,,,,,,,,,0.6785714285714286,1.8220020503091128
+comp,iso-delay: fraction reaching exact's period,11,,,,,,,,,,,0.7272727272727273,4.0702314445331345
+compz,iso-delay: fraction reaching exact's period,11,,,,,,,,,,,0.6363636363636364,5.55555555555558
+e8b,iso-delay: fraction reaching exact's period,423,,,,,,,,,,,0.48699763593380613,7.835820895522394
+evo,iso-delay: fraction reaching exact's period,35,,,,,,,,,,,0.3142857142857143,23.33333333333334
+optr,iso-delay: fraction reaching exact's period,5,,,,,,,,,,,1.0,0.9425878320479919
+perf,iso-delay: fraction reaching exact's period,13,,,,,,,,,,,0.38461538461538464,3.5040431266846195
+trunc,iso-delay: fraction reaching exact's period,12,,,,,,,,,,,0.75,2.466001276560692
+all pool,area saving rank: default vs iso-delay,538,0.8710975252786609,,,,,,,,,,,
+all pool,power saving rank: default vs iso-delay,537,0.957471489474759,,,,,,,,,,,
