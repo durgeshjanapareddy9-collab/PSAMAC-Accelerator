@@ -79,6 +79,19 @@ log. If you fall behind, cut the CNN evaluation first. Keep the baseline compari
    - the error-metric analysis.
 3. Slides, if the course asks for them.
 
+## Phase 3: publication study (started 2026-11-28; see docs/publication_assessment.md §6, study/README.md)
+- [x] P3.1 Design pool: 632 designs / 527 unique functions, 7 families (study/pool.py)
+- [x] P3.2 Verify all: RTL vs LUT 637/637 (incl. 5 exact 8b seeds), EvoApprox LUT vs published MAE/WCE 536/536 (study/verify.py)
+- [x] P3.3 Workloads: smooth/sharpen/edge on 11 images, Rather denoise, MNIST (study/apps.py)
+- [x] P3.4 Extended + workload-weighted metrics (study/metrics.py)
+- [x] P3.5 Analysis: rho + bootstrap CI + leave-one-family-out, partial rho given MED, matched pairs (study/analysis.py)
+- [x] P3.6 sky130 area/delay for the whole pool; portability vs published 45 nm (study/ppa.py, study/portability.py)
+- [ ] P3.7 Power with image stimulus for the pool (make -f study/Makefile power; slow)
+- [ ] P3.7b Zero-gated bias correction (constant only when a,b != 0) -- see F3
+- [ ] P3.8 CIFAR-10 ResNet-20 (signed int8), timing-driven/iso-delay, 2 corners, PnR subset
+- [ ] P3.9 Ask Rather et al. for their Design 1/2 RTL or LUT
+- [ ] P3.10 Paper draft (NEWCAS 2027, deadline 8 Feb 2027)
+
 ## After the course (not due Oct 29)
 - [ ] A1 Add a second approximation family (partial-product perforation, or Mitchell logarithmic)
 - [ ] A2 Integrate the multiplier into the RV32IM core, with CSR-controlled exact/approximate mode
@@ -100,3 +113,5 @@ log. If you fall behind, cut the CNN evaluation first. Keep the baseline compari
 2026-10-22 · Durgesh + Claude · M2.1-M2.13 done: mac_pe + 4x4 systolic_array (test-mac 13/13 N PASS, incl. stalls, wrap, im2col tiles = image_conv), baselines (4 EvoApproxLib vendored MIT, TruMD fetched at pinned commit; 8/8 RTL vs own model PASS; TruMD = our N=k), power with image stimulus for every N + array + baselines (every gate-level netlist output vs LUT matches), image eval, CNN (float 98.42 %, int8 98.45 %, N=8 -0.22 pp), analysis (ER best uniform metric for images, EDmax-freq negative; workload-aware wMED rho>=0.99), figures, docs/report.md, docs/project_guide.md, README · open: timing-driven ABC tried and dropped (Yosys 0.33 &nf ignores -D; documented as limitation); array power uses 50 tiles (gate-level sim slow) · next: team commits + tags v1.0, optional M2.15 layout
 2026-10-22 · Durgesh + Claude · M2.14 check: copy of the working tree (tracked + new files), all generated results/figures deleted, `make venv venv-cnn all JOBS=13` -> exit 0 in 19 min; 259 generated files byte-identical to the working tree, 0 different · next: team reviews docs, commits, tags v1.0
 2026-10-22 · Durgesh + Claude · Deliverables audit: `make figures` now also runs `make diagrams` (yosys_* figures regenerate byte-identical); M1.13 confirmed pushed (origin/main = HEAD 4780d32), repo link added to milestone1.md and README · open: commit + push M2 work, tag v1.0
+2026-11-28 · Durgesh + Claude · Publication-readiness literature review -> docs/publication_assessment.md (prior art: BAM VBL 2010, Zervakis 2025 m-column truncation in systolic array, Vasicek DATE 2019 WMED, Liu 2024 1,481-AM metric study; venues checked: NEWCAS 2027 8 Feb, AICAS 2027 13 Apr; IEEE 2026 APC list) · verdict: not journal-ready as is; reframe + larger design pool needed · open from earlier: M2 deck visual QA (needs LibreOffice), Synopsys flow scripts, PDF final report, v1.0 tag
+2026-11-28 · Durgesh + Claude · Read the 12 uploaded papers (reference_papers/) -> publication_assessment.md §9; Rather D1 recon now matches EDmax 37/256 AND MED 7.85. Phase 3 started (study/): 632-design pool (527 unique), verify 637/637 RTL + 536/536 published MAE/WCE, 5 image workloads x 11 images + MNIST, sky130 area/delay for all, portability vs 45 nm -> §10: EDmax-frequency claim not supported (rho -0.54..-0.64), wMED best on filters (replicates Vasicek 2019), bias constant hurts CNN/edge (zero operands), area ranks port (rho 0.95) but Pareto labels don't (Jaccard 0.21); M2 'evo_1446 +9 %' is vs our Dadda, vs EvoApprox's own exact it still saves 0.9 % · next: zero-gated comp, pool power, CIFAR-10, NEWCAS draft · open from earlier: deck visual QA (LibreOffice), Synopsys scripts, PDF report, v1.0 tag

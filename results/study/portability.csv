@@ -1,0 +1,15 @@
+library,quantity,n,spearman,kendall,count,front_45nm,front_sky130,both,jaccard,residual_sigma_log,jaccard_p05,jaccard_p95
+e8b,area,500,0.9477323165240452,0.8080529399549727,,,,,,,,
+e8b,delay,500,0.9490885071357258,0.803023665087633,,,,,,,,
+e8b,"area sign flips (saves in 45nm, costs on sky130)",500,,,1.0,,,,,,,
+e8b,Pareto front (MED vs area) overlap,423,,,,37.0,51.0,15.0,0.2054794520547945,,,
+e8b,near-Pareto (within 2% area) overlap,423,,,,92.0,106.0,52.0,0.3561643835616438,,,
+e8b,near-Pareto (within 5% area) overlap,423,,,,149.0,167.0,113.0,0.5566502463054187,,,
+e8b,null: front Jaccard from scatter alone,423,,,,,,,0.10678229263990137,0.14282564588975843,0.0425531914893617,0.17039777983348744
+evo,area,36,0.9850054721471538,0.9102465142937989,,,,,,,,
+evo,delay,35,0.8583447875355866,0.7226777648690161,,,,,,,,
+evo,"area sign flips (saves in 45nm, costs on sky130)",36,,,2.0,,,,,,,
+evo,Pareto front (MED vs area) overlap,35,,,,19.0,23.0,18.0,0.75,,,
+evo,near-Pareto (within 2% area) overlap,35,,,,22.0,26.0,22.0,0.8461538461538461,,,
+evo,near-Pareto (within 5% area) overlap,35,,,,24.0,26.0,24.0,0.9230769230769231,,,
+evo,null: front Jaccard from scatter alone,35,,,,,,,0.5670500745440676,0.17315617406972098,0.42857142857142855,0.7142857142857143
