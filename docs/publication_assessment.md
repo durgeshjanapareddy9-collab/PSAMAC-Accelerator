@@ -520,3 +520,137 @@ Problems found and handled:
 
 Wording rule: the abstract contains no "first" or "novel"; F2 must be presented as a
 replication of Vasicek et al. 2019.
+
+---
+
+## 11. Next steps carried out (28 Nov 2026, second session)
+
+All numbers below are from `results/study/*.csv`. The flow is unchanged unless stated.
+
+### 11.1 Zero-gated bias correction (`compz` family)
+
+`rtl/approx_mul_mask.sv` gained a parameter `ZG`: the constant is added only when
+a ≠ 0 and b ≠ 0. The 12 new designs pass the exhaustive RTL check
+(**649/649 PASS** overall); the pool is now 644 designs, 538 unique.
+
+| N | design | area µm² | MED | smooth dB | edge dB | MNIST drop pp |
+|---|---|---|---|---|---|---|
+| 6 | trunc | 1277 | 80.2 | 31.5 | 32.6 | 0.00 |
+| 6 | +C | 1270 | 41.8 | 41.6 | 13.3 | 0.00 |
+| 6 | +C zero-gated | 1305 | 41.1 | 43.1 | 32.3 | 0.01 |
+| 8 | trunc | 802 | 448 | 19.6 | 27.3 | 0.22 |
+| 8 | +C | 801 | 200 | 23.1 | 0.2 | 1.40 |
+| 8 | +C zero-gated | 841 | 197 | 24.1 | 25.7 | 0.38 |
+| 9 | trunc | 584 | 896 | 15.4 | 28.2 | 1.14 |
+| 9 | +C | 591 | 398 | 14.8 | 0.2 | 12.29 |
+| 9 | +C zero-gated | 621 | 391 | 15.6 | 26.7 | 2.44 |
+
+**What zero gating changes:**
+- **Edge detection recovers** to the plain-truncation level, for +2–7 % area.
+- **MNIST still prefers plain truncation at N = 8–9.**
+- **Signed Laplacian (weights 16 and 128):** plain truncation at N ≤ 4 is *exact*
+  on this workload, because those weights have no low bits; any constant only adds
+  error there.
+- **Lesson:** the right correction depends on the operand distribution. This is
+  F3 strengthened.
+
+### 11.2 Power and corners for the whole pool
+
+`make -f study/Makefile power` gives:
+- **power for all 649 timeable circuits:** gate-level simulation with image
+  stimulus, every output checked against the LUT;
+- **delay at the ss_100C_1v60 and ff_n40C_1v95 corners**, re-timing the
+  tt-mapped netlist.
+
+Results:
+- **Matches Milestone 2:** our N = 4 and N = 8 power is identical to Milestone 2
+  (202.189 and 116.99 µW).
+- **Delay ranking across corners:** tt vs ss gives Spearman ρ = 0.999, and tt vs ff
+  gives 0.998. Corners change absolute delay, not the ranking.
+- **Power ranking vs published 45 nm:** ρ = 0.98 for EvoApprox8b (500 designs) and
+  0.97 for Lite (35).
+
+### 11.3 Timing-driven / iso-delay synthesis
+
+**Getting it to work:**
+- Yosys 0.33 ignores `abc -D` when a liberty file is given (confirmed: identical
+  netlist).
+- An explicit ABC script works: `map -D`, `upsize`, `dnsize`.
+- ABC cannot read a liberty path that contains a space, so the run uses a temp
+  copy.
+- `flow/synth.tcl` now takes an optional `ABC_SCRIPT`; the default flow is
+  unchanged (`results/ppa_n0.csv` is byte-identical).
+
+**Results at a 2.5 ns target:**
+- **The exact Dadda closes at 3.07 ns**, against 4.19 ns default, for 1,858 vs
+  1,774 µm².
+- **Only 270 of 538 approximate designs reach that period.** By family:
+  - truncation 75 %, BAM-style 68 %, operand truncation 100 %;
+  - EvoApprox8b 49 % (median area +7.8 %);
+  - EvoApproxLib 31 % (median area +23 %).
+- **Truncation keeps its savings at equal speed:** N = 8 saves 56.7 % area at
+  iso-delay, against 54.8 % default.
+- **Saving rankings, default vs iso-delay:** Spearman 0.87 for area and 0.96 for
+  power.
+
+**What it means:** evolved circuits optimized for power and area pay more to meet a
+timing target. This strengthens F4: *hardware rankings are robust to library and
+corner, less so to the timing constraint.*
+
+### 11.4 Other items
+- **Email to Rather et al.:** drafted in `docs/email_rather_et_al.md`, not sent.
+- **Paper draft:** `paper/main.tex` (IEEEtran, NEWCAS format, 4 pages plus
+  references; compile on Overleaf, since there is no LaTeX on this machine).
+- **REFERENCES.md:** refs 23–33 added, all read in full.
+
+### 11.5 CIFAR-10 (ResNet-8, int8)
+
+**Setup** (`study/cifar.py`):
+- ResNet-8 (16/32/64 channels), trained in float for 30 epochs on CPU:
+  **85.28 %** top-1.
+- Post-training int8 with BN folded: **84.25 %** on the first 2,000 test images.
+- Evaluated designs: 215 in total — every non-EvoApprox8b unique design plus 100
+  EvoApprox8b designs stratified by MED.
+- The same 2,000 images for every design, so comparisons are paired. The full test
+  set would take about 2 h of CPU time.
+
+**Results:**
+- **The designs separate well:** only 43 of 215 are within ±0.5 pp of exact,
+  against 413 of 538 within ±0.1 pp on MNIST.
+- **Metric ranking:**
+  - wMSE ranks best: ρ = **0.973** (CI 0.960–0.981; leave-one-family-out
+    0.949–0.978);
+  - then MRED 0.944, wMED 0.932, MED 0.891;
+  - |ME| reaches only 0.61; ER 0.64.
+- **EDmax_count is again negative** (ρ = −0.59). EDmax×count is about 0 (0.14).
+- **Bias-correction trap on CIFAR-10:**
+
+| N | trunc | +C | +C zero-gated |
+|---|---|---|---|
+| 6 | 1.3 pp | **30.2 pp** | 0.8 pp |
+| 8 | 58.8 pp | 74.4 pp | 64.8 pp |
+
+**What it means:**
+- The CIFAR results confirm F1 (no EDmax-frequency effect), F2 (workload weighting
+  ranks best, now also for a CNN) and F3 (constant correction harmful, zero gating
+  fixes most of it).
+- F5 is resolved: the CNN rankings are informative once the task is harder than
+  MNIST.
+- The weak |ME| (against Liu et al.) remains to be explained. Our hypothesis is
+  that the sign-magnitude MAC cancels the bias, which could be tested with an
+  unsigned/offset weight encoding.
+
+### 11.6 Updated verdict
+
+- **The NEWCAS 2027 paper is now complete in substance.** `paper/main.tex` contains
+  all the results. Remaining before submission:
+  - add the guide/instructor as co-author if appropriate;
+  - compile on Overleaf and trim to 4 pages;
+  - confirm the two standard references (CIFAR, ResNet);
+  - add the repository link.
+- **For a journal (TCAS-II brief), still needed:**
+  - place-and-route for a subset of designs;
+  - SDF-annotated (glitch-aware) power;
+  - the unsigned-weight CNN variant (to settle the |ME| question);
+  - the full 10,000-image CIFAR test set;
+  - ideally Rather et al.'s Design 1/2 LUTs.

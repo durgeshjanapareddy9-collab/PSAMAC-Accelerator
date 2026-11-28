@@ -41,9 +41,12 @@ for the metrics and workloads that earlier metric studies used. This study:
 From the repository root, with the main Makefile's tools and venv:
 
 ```
-make -f study/Makefile analysis JOBS=14      # pool, verify, apps, metrics, analysis
-make -f study/Makefile ppa portability figures JOBS=14
+make -f study/Makefile all JOBS=14
 ```
+
+`all` runs: pool, verify, apps (images + MNIST), cifar (ResNet-8, trains once),
+metrics, analysis, ppa, power (+ ss/ff corners), iso (iso-delay synthesis),
+portability and figures. Each step re-runs only when its inputs change.
 
 | step | script | output |
 |---|---|---|
@@ -53,7 +56,10 @@ make -f study/Makefile ppa portability figures JOBS=14
 | apps | `study/apps.py` | `results/study/image_quality.csv`, `cnn_accuracy.csv` |
 | metrics | `study/metrics.py` | `results/study/error_metrics.csv` |
 | analysis | `study/analysis.py` | `results/study/metric_correlation.csv`, `rather_test.csv` |
+| cifar | `study/cifar.py` | `results/study/cifar_accuracy.csv`, `cifar_resnet8.pt` |
 | ppa | `study/ppa.py` | `results/study/ppa.csv` |
+| power | `study/ppa.py --power --corners ...` | `results/study/ppa_power.csv` (power, ss/ff delay) |
+| iso | `study/ppa.py --iso-ps 2500` | `results/study/ppa_iso2500.csv` |
 | portability | `study/portability.py` | `results/study/portability*.csv` |
 | figures | `study/figures.py` | `figures/study/*.png` |
 
@@ -76,3 +82,14 @@ make -f study/Makefile ppa portability figures JOBS=14
   phantom is a stand-in, not a replica of their data.
 - **Absolute numbers are not compared across technologies.** Only
   rankings and relative savings are.
+- **Corner timing is a corner analysis, not a re-synthesis.** The tt-mapped
+  netlist is re-timed with the ss_100C_1v60 and ff_n40C_1v95 liberty files.
+- **Iso-delay needed two workarounds.** Yosys 0.33 ignores `abc -D` when a
+  liberty file is given, so `flow/synth.tcl` takes an optional `ABC_SCRIPT`
+  (map -D, upsize, dnsize). ABC also cannot open a liberty path containing a
+  space, so `study/ppa.py` copies the synthesis liberty to a temp directory for
+  this run. The default (Milestone 2) flow is unchanged.
+- **CIFAR-10 comes from a converted copy.** It is read from
+  `build/data/cifar10.npz`, converted once from the official parquet copy
+  (huggingface.co/datasets/uoft-cs/cifar10) because the torchvision mirror was
+  very slow. If the file is missing, torchvision downloads the dataset instead.

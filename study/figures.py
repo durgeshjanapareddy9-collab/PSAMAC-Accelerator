@@ -95,7 +95,8 @@ def quality_vs_med():
 def metric_rho():
     c = pd.read_csv(RESULTS / "metric_correlation.csv")
     targets = [t for t in ["smooth:PSNR_loss", "sharpen_lap:PSNR_loss", "edge:PSNR_loss",
-                           "denoise:PSNR_loss", "mnist:top1_drop_pp"] if t in set(c.target)]
+                           "denoise:PSNR_loss", "mnist:top1_drop_pp", "cifar:top1_drop_pp"]
+               if t in set(c.target)]
     metrics = ["ER", "abs_ME", "MED", "MRED", "RMSE", "VarE", "EDmax", "EDmax_count", "EDmax_freq"]
     fig, axes = plt.subplots(1, len(targets), figsize=(3.2 * len(targets), 3.9),
                              constrained_layout=True, sharey=True)
