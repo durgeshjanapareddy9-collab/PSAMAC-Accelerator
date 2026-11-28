@@ -103,3 +103,44 @@ Rules:
 - LibreLane: https://github.com/librelane/librelane
 - LibreLane PDK notes: https://librelane.readthedocs.io/en/latest/usage/about_pdks.html
 - Power estimation with SAIF in OpenROAD: https://antmicro.com/blog/2025/07/power-estimation-in-openroad-using-saif-in-verilator
+
+## Added 2026-11-28 (Phase 3 study). Full text read unless stated
+
+23. Z. Vasicek, V. Mrazek, L. Sekanina, "Automated circuit approximation method driven by
+    data distribution," *DATE* 2019, pp. 96–101, doi:10.23919/DATE.2019.8714977
+    (arXiv:1903.04188). Defines WMED (error weighted by the input distribution).
+24. A. Liu, J. Han, Q. Wang, Z. Mao, H. Jiang, "An architectural error metric for
+    CNN-oriented approximate multipliers," arXiv:2408.12836 (2024). 1,481 multipliers;
+    ME correlates best with CNN accuracy; proposes AME.
+25. H. Mo, Y. Wu, H. Jiang, Z. Ma, F. Lombardi, J. Han, L. Liu, "Learning the error
+    features of approximate multipliers for neural network applications," *IEEE Trans.
+    Computers* 73(3), 842–856 (2024), doi:10.1109/TC.2023.3345163.
+26. H. R. Mahdiani, A. Ahmadi, S. M. Fakhraie, C. Lucas, "Bio-inspired imprecise
+    computational blocks for efficient VLSI implementation of soft-computing
+    applications," *IEEE TCAS-I* 57(4), 850–862 (2010), doi:10.1109/TCSI.2009.2027626.
+    Broken-array multiplier (HBL/VBL).
+27. M. S. Ansari, V. Mrazek, B. F. Cockburn, L. Sekanina, Z. Vasicek, J. Han, "Improving
+    the accuracy and hardware efficiency of neural networks using approximate
+    multipliers," *IEEE TVLSI* 28(2), 317–328 (2020), doi:10.1109/TVLSI.2019.2940943.
+28. G. Zervakis, F. Frustaci, O. Spantidi, I. Anagnostopoulos, H. Amrouch, J. Henkel,
+    "Leveraging highly approximated multipliers in DNN inference," *IEEE Access* 13
+    (2025), doi:10.1109/ACCESS.2025.3550520 (the journal version of ref. 8).
+29. H. Jiang, C. Liu, N. Maheshwari, F. Lombardi, J. Han, "A comparative evaluation of
+    approximate multipliers," *NANOARCH* 2016 (venue from the camera-ready PDF; confirm
+    the DOI before citing). Image sharpening benchmark.
+30. V. Camus, L. Mei, C. Enz, M. Verhelst, "Review and benchmarking of precision-scalable
+    multiply-accumulate unit architectures for embedded neural-network processing,"
+    *IEEE JETCAS* 9(4), 697–711 (2019). Defines "precision-scalable" (run-time precision).
+31. A. M. H. H. Alahakoon, H. Saadat, D. Jayasinghe, S. Parameswaran, "Approximate
+    multiplier induced error propagation in deep neural networks," arXiv:2512.06537 (2025).
+32. L. H. Krishna et al., "Approximate signed multiplier with sign-focused compressor for
+    edge detection applications," arXiv:2510.22674 (2025).
+33. EvoApprox8b repository, github.com/ehw-fit/evoapprox8b, commit ad6bb81 (MIT). Library
+    of ref. 12; its plain .v files are corrupted at this commit (study/README.md).
+
+Standard citations still to be checked against the publisher page before submission
+(not read in this session):
+- A. Krizhevsky, "Learning multiple layers of features from tiny images," tech. report,
+  Univ. Toronto, 2009 (CIFAR-10).
+- K. He, X. Zhang, S. Ren, J. Sun, "Deep residual learning for image recognition,"
+  *CVPR* 2016 (ResNet).

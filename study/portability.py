@@ -57,14 +57,16 @@ def near_front(cost, err, tol):
 
 def main():
     from study.pool import E8B_DIR, _header
-    ppa = pd.read_csv(RESULTS / "ppa.csv", keep_default_na=False)
+    # ppa_power.csv (make ... power) has the same area/delay plus power and corners
+    src = RESULTS / ("ppa_power.csv" if (RESULTS / "ppa_power.csv").exists() else "ppa.csv")
+    ppa = pd.read_csv(src, keep_default_na=False)
     pool = pd.read_csv(RESULTS / "pool.csv", keep_default_na=False)
     err = pd.read_csv(RESULTS / "error_metrics.csv")
     exact_area = float(ppa.loc[ppa.design == "exact", "area_mul_um2"].iloc[0])
     df = ppa.merge(pool.drop(columns=["family", "duplicate_of"]), on="design").merge(
         err[["design", "MED"]], on="design")
     seeds = [_header(E8B_DIR / "source_v" / f"mul8_{s}.v") for s in E8B_EXACT_SEEDS]
-    for c in ("area_mul_um2", "min_period_ns"):
+    for c in [c for c in ppa.columns if c.startswith(("area_mul", "min_period", "power_image"))]:
         df[c] = pd.to_numeric(df[c], errors="coerce")
         ppa[c] = pd.to_numeric(ppa[c], errors="coerce")
     # Each library is compared with ITS OWN exact circuits, in both technologies:
@@ -134,6 +136,44 @@ def main():
         d["pareto_45nm"] = d.design.isin(names[list(f45)])
         d["pareto_sky130"] = d.design.isin(names[list(f130)])
         per.append(d)
+    # Corner robustness: does the delay ranking at tt hold at ss and ff (same netlist)?
+    u = df[(df.duplicate_of == "") & df.min_period_ns.notna()]
+    for corner in [c for c in df.columns if c.startswith("min_period_ns_")]:
+        ok = u[corner].notna()
+        rows.append({"library": "all pool", "quantity": f"delay rank tt vs {corner[14:]}",
+                     "n": int(ok.sum()),
+                     "spearman": spearmanr(u.loc[ok, "min_period_ns"], u.loc[ok, corner]).statistic,
+                     "kendall": kendalltau(u.loc[ok, "min_period_ns"], u.loc[ok, corner]).statistic})
+    # Iso-delay (study/ppa.py --iso-ps): every design mapped to the same ABC delay
+    # target. Who reaches the exact design's period, and do the savings rankings hold?
+    iso_path = sorted(RESULTS.glob("ppa_iso*.csv"))
+    if iso_path:
+        iso = pd.read_csv(iso_path[0], keep_default_na=False)
+        for c in ("area_mul_um2", "min_period_ns", "power_image_power_total_uW"):
+            iso[c] = pd.to_numeric(iso[c], errors="coerce")
+            ppa[c] = pd.to_numeric(ppa[c], errors="coerce") if c in ppa else np.nan
+        m = ppa.merge(iso, on="design", suffixes=("_def", "_iso"))
+        ex = m[m.design == "exact"].iloc[0]
+        uu = m[(m.duplicate_of_def == "") & (m.design != "exact")
+               & ~m.family_def.isin(["e8b_seed"])].copy()
+        uu["meets"] = uu.min_period_ns_iso <= ex.min_period_ns_iso + 1e-9
+        rows.append({"library": "all pool", "quantity": f"iso-delay ({iso_path[0].stem}): exact "
+                     f"{ex.area_mul_um2_def:.1f}->{ex.area_mul_um2_iso:.1f} um^2, "
+                     f"{ex.min_period_ns_def:.3f}->{ex.min_period_ns_iso:.3f} ns; designs reaching it",
+                     "n": len(uu), "count": int(uu.meets.sum())})
+        for fam, g in uu.groupby("family_def"):
+            rows.append({"library": fam, "quantity": "iso-delay: fraction reaching exact's period",
+                         "n": len(g), "fraction": float(g.meets.mean()),
+                         "median_area_change_pct": float(np.median(g.area_mul_um2_iso / g.area_mul_um2_def - 1) * 100)})
+        for q, lab in (("area_mul_um2", "area"), ("power_image_power_total_uW", "power")):
+            sd = 1 - uu[f"{q}_def"] / ex[f"{q}_def"]
+            si = 1 - uu[f"{q}_iso"] / ex[f"{q}_iso"]
+            ok = sd.notna() & si.notna()
+            rows.append({"library": "all pool", "quantity": f"{lab} saving rank: default vs iso-delay",
+                         "n": int(ok.sum()), "spearman": spearmanr(sd[ok], si[ok]).statistic})
+        uu[["design", "family_def", "area_mul_um2_def", "area_mul_um2_iso", "min_period_ns_def",
+            "min_period_ns_iso", "meets", "power_image_power_total_uW_def",
+            "power_image_power_total_uW_iso"]].to_csv(RESULTS / "iso_designs.csv", index=False)
     out = pd.DataFrame(rows)
     out.to_csv(RESULTS / "portability.csv", index=False)
     cols = ["design", "family", "MED", "area_mul_um2", "pub45_area_um2", "sky130_area_saving_pct",

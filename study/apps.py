@@ -248,49 +248,63 @@ def _expand(df, tab):
     return pd.concat([df, *extra], ignore_index=True) if extra else df
 
 
+def _assemble(new, old_path, run, uniq, tab, exact_fill):
+    """Unique-design rows = freshly computed (`new`) + old rows of unique designs not
+    re-run; then duplicates are copied from their source and exact duplicates filled."""
+    base = new
+    if old_path.exists() and set(run) != set(uniq):
+        old = pd.read_csv(old_path)
+        old = old[old.design.isin(set(uniq) - set(run))].drop(columns=["family"], errors="ignore")
+        base = pd.concat([old, new], ignore_index=True)
+    df = _expand(base, tab)
+    for name in tab[tab.duplicate_of == "exact"].design:
+        df = pd.concat([df, exact_fill(name)], ignore_index=True)
+    return df.merge(tab[["design", "family"]], on="design")
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     p.add_argument("--skip-cnn", action="store_true")
+    p.add_argument("--only", help="comma-separated families: evaluate just these and "
+                   "keep the other designs' rows from the existing CSVs")
     args = p.parse_args()
     tab = pd.read_csv(RESULTS / "pool.csv", keep_default_na=False)
     uniq = tab[tab.duplicate_of == ""].design.tolist()
-    exact_dups = tab[tab.duplicate_of == "exact"].design.tolist()
+    run = uniq if not args.only else \
+        [d for d in uniq if tab.set_index("design").loc[d, "family"] in args.only.split(",")]
 
     t = time.time()
     write_image_histograms()
     references()
     with ProcessPoolExecutor(args.jobs) as ex:
-        rows = [r for rs in ex.map(image_rows, uniq, chunksize=4) for r in rs]
-    img = pd.DataFrame(rows)
-    img = _expand(img, tab)
-    for name in exact_dups:
-        e = img[img.design == uniq[0]][["workload", "image"]].copy()
+        rows = [r for rs in ex.map(image_rows, run, chunksize=4) for r in rs]
+    cases = pd.DataFrame(rows)[["workload", "image"]].drop_duplicates()
+
+    def img_exact(name):
+        e = cases.copy()
         e["design"], e["psnr_db"], e["ssim"] = name, np.inf, 1.0
-        img = pd.concat([img, e], ignore_index=True)
-    img = img.merge(tab[["design", "family"]], on="design")
+        return e
+
+    img = _assemble(pd.DataFrame(rows), RESULTS / "image_quality.csv", run, uniq, tab, img_exact)
     img.to_csv(RESULTS / "image_quality.csv", index=False)
-    print(f"images: {len(uniq)} unique designs x {img.groupby(['workload', 'image']).ngroups} "
-          f"(workload, image) cases in {time.time() - t:.0f} s")
+    print(f"images: {len(run)} designs evaluated x {len(cases)} (workload, image) cases "
+          f"in {time.time() - t:.0f} s; {img.design.nunique()} designs in the table")
 
     if args.skip_cnn:
         return
     t = time.time()
     write_cnn_histogram()
     with ProcessPoolExecutor(args.jobs, initializer=_cnn_init) as ex:
-        rows = list(ex.map(cnn_row, ["exact"] + uniq))
-    cnn_df = pd.DataFrame(rows)
-    exact_top1 = float(cnn_df.loc[cnn_df.design == "exact", "top1"].iloc[0])
-    cnn_df = cnn_df[cnn_df.design != "exact"]
-    cnn_df = _expand(cnn_df, tab)
-    for name in exact_dups:
-        cnn_df = pd.concat([cnn_df, pd.DataFrame([{"design": name, "top1": exact_top1,
-                                                    "float_top1": rows[0]["float_top1"]}])])
+        rows = list(ex.map(cnn_row, ["exact"] + run))
+    exact_top1, float_top1 = rows[0]["top1"], rows[0]["float_top1"]
+    new = pd.DataFrame(rows[1:])
+    fill = lambda name: pd.DataFrame([{"design": name, "top1": exact_top1, "float_top1": float_top1}])
+    cnn_df = _assemble(new, RESULTS / "cnn_accuracy.csv", run, uniq, tab, fill)
     cnn_df["exact_int8_top1"] = exact_top1
     cnn_df["drop_pp"] = (exact_top1 - cnn_df["top1"]) * 100
-    cnn_df = cnn_df.merge(tab[["design", "family"]], on="design")
     cnn_df.to_csv(RESULTS / "cnn_accuracy.csv", index=False)
-    print(f"cnn: exact int8 top-1 {exact_top1 * 100:.2f} %, {len(uniq)} designs in "
+    print(f"cnn: exact int8 top-1 {exact_top1 * 100:.2f} %, {len(run)} designs in "
           f"{time.time() - t:.0f} s")
 
 

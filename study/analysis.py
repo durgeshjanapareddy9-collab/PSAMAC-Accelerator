@@ -7,6 +7,7 @@ Quality loss (higher = worse), per workload:
     smooth / sharpen / sharpen_lap / edge   mean over the 11 images of -PSNR (dB) and 1 - SSIM
     denoise                   -PSNR and 1 - SSIM on Rather et al.'s noisy cameraman
     mnist                     top-1 drop in percentage points vs exact int8
+    cifar                     same, ResNet-8 on CIFAR-10 (subset of designs, study/cifar.py)
   An output identical to the exact one has PSNR = inf; it is capped at 100 dB.
 
 Three tests:
@@ -38,7 +39,7 @@ from study.pool import REPO, RESULTS
 
 UNIFORM = ["ER", "abs_ME", "MED", "MRED", "MSE", "RMSE", "VarE", "EDmax", "EDmax_count",
            "EDmax_freq", "WCRE"]
-WORKLOADS = ["smooth", "sharpen", "sharpen_lap", "edge", "denoise", "mnist"]
+WORKLOADS = ["smooth", "sharpen", "sharpen_lap", "edge", "denoise", "mnist", "cifar"]
 RNG = np.random.default_rng(0)
 BOOT = 2000
 
@@ -57,7 +58,10 @@ def load():
     cnn_path = RESULTS / "cnn_accuracy.csv"
     if cnn_path.exists():
         q["mnist:top1_drop_pp"] = pd.read_csv(cnn_path).set_index("design")["drop_pp"]
-    q = pd.DataFrame(q).loc[keep]
+    cifar_path = RESULTS / "cifar_accuracy.csv"
+    if cifar_path.exists():        # a subset of the pool only (see study/cifar.py)
+        q["cifar:top1_drop_pp"] = pd.read_csv(cifar_path).set_index("design")["drop_pp"]
+    q = pd.DataFrame(q).reindex(keep)
     for wl in WORKLOADS:
         if f"wME_{wl}" in err:
             err[f"abs_wME_{wl}"] = err[f"wME_{wl}"].abs()

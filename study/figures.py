@@ -31,8 +31,9 @@ FAM = {   # fixed order: colour, marker, label
     "bam":   ("#ee7fac", "^", "BAM-style row/column mask"),
     "perf":  ("#008a17", "v", "Row perforation"),
     "optr":  ("#6a4ce2", "P", "Operand truncation"),
+    "compz": ("#ec4647", "X", "Truncation + zero-gated constant"),
 }
-DRAW_ORDER = ["e8b", "evo", "bam", "perf", "optr", "comp", "trunc"]   # big family first
+DRAW_ORDER = ["e8b", "evo", "bam", "perf", "optr", "comp", "compz", "trunc"]   # big family first
 
 
 def style():

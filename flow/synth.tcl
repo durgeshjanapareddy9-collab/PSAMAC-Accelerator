@@ -12,6 +12,9 @@
 #   OUT   output directory
 #   DEFINES  (optional) Verilog macro defines, e.g. "-DMUL=mul_behav"
 #   TAG      (optional) name for the output files (default <TOP>_N<N>)
+#   ABC_SCRIPT (optional) ABC script for timing-driven mapping, used by the
+#            Phase 3 iso-delay study (study/ppa.py --iso-ps). Not set by the
+#            Milestone 2 flow, which keeps Yosys's default area-oriented mapping.
 #
 # Outputs:
 #   $OUT/<TAG>_stat.txt     cell list, cell count and area (um^2)
@@ -43,7 +46,11 @@ synth -flatten -top $top
 # 3. Technology mapping: replace generic flip-flops and gates with real
 #    sky130 cells from the liberty file.
 dfflibmap -liberty $lib
-abc -liberty $lib
+if {[info exists ::env(ABC_SCRIPT)] && $::env(ABC_SCRIPT) ne ""} {
+    abc -liberty $lib -script $::env(ABC_SCRIPT)
+} else {
+    abc -liberty $lib
+}
 
 # 4. Clean-up so the netlist is easy for OpenSTA to read:
 #    constant 0/1 outputs are driven by a sky130 "tie" cell (conb_1),

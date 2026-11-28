@@ -9,6 +9,8 @@ Families
   trunc    our column truncation, N = 1..12 (rtl/approx_mul.sv)
   comp     column truncation N plus the constant C = round(mean dropped value),
            which cancels the bias (the cheap correction reviewers expect)
+  compz    the same, but zero-gated: C is added only when a != 0 and b != 0, so
+           0 * x stays exactly 0
   bam      BAM-style mask on our Dadda tree: drop partial-product rows i < HBL
            and columns i + j < VBL (the two break levels of Mahdiani et al.
            2010). Their circuit is a carry-save array; ours keeps the Dadda tree,
@@ -70,18 +72,24 @@ class PoolDesign:
     params: dict = field(default_factory=dict)   # family parameters (for the CSV)
     keep: np.ndarray | None = None  # 8x8 mask keep[i, j] (mask families)
     C: int = 0                      # constant correction (comp family)
+    ZG: int = 0                     # 1 = constant only when both operands are non-zero
 
 
 # ---- Mask families ---------------------------------------------------------------------
 
-def mask_lut(keep, c=0):
-    """LUT of the mask multiplier: sum of kept a_j*b_i*2^(i+j), plus C, mod 2^16."""
+def mask_lut(keep, c=0, zg=0):
+    """LUT of the mask multiplier: sum of kept a_j*b_i*2^(i+j), plus C (not added
+    when zg and a or b is 0), mod 2^16."""
     a = np.arange(256)
     abits = (a[:, None] >> np.arange(8)) & 1               # abits[a, j]
     # value[a, b] = sum_{i,j} keep[i,j] * W[i,j] * a_j * b_i
     m = (keep * W).astype(np.int64)                         # m[i, j]
     table = abits @ m.T @ abits.T                           # [a, j] x [j, i] x [i, b]
-    return (table + c) % 65536
+    corr = np.full((256, 256), c, dtype=np.int64)
+    if zg:
+        corr[0, :] = 0
+        corr[:, 0] = 0
+    return (table + corr) % 65536
 
 
 def keep_word(keep):
@@ -93,17 +101,21 @@ def _mask_designs():
     ii, jj = np.meshgrid(np.arange(8), np.arange(8), indexing="ij")
     ds = []
 
-    def add(name, family, label, keep, c=0, **params):
+    def add(name, family, label, keep, c=0, zg=0, **params):
         ds.append(PoolDesign(name, family, label, f"pm_{name}", 0,
                              MUL_SRCS + ["rtl/approx_mul_mask.sv",
                                          str((WRAP_DIR / f"pm_{name}.sv").relative_to(REPO))],
-                             params=params, keep=keep.astype(np.int64), C=int(c)))
+                             params=params, keep=keep.astype(np.int64), C=int(c), ZG=zg))
 
     for n in range(1, 13):
         keep = ii + jj >= n
         mean_dropped = float(((~keep) * W).sum()) / 4      # E[a_j b_i] = 1/4 for uniform inputs
         add(f"comp_N{n}", "comp", f"Trunc N={n} + {int(round(mean_dropped))}",
             keep, round(mean_dropped), N=n, C=int(round(mean_dropped)))
+    for n in range(1, 13):
+        keep = ii + jj >= n
+        c = int(round(float(((~keep) * W).sum()) / 4))
+        add(f"compz_N{n}", "compz", f"Trunc N={n} + {c} (zero-gated)", keep, c, 1, N=n, C=c)
     for h in range(1, 5):
         for v in range(0, 13):
             add(f"bam_h{h}_v{v}", "bam", f"BAM-style HBL={h} VBL={v}",
@@ -128,7 +140,7 @@ def write_mask_wrappers(ds):
                 f"module {d.module} #(parameter int N = 0) "
                 f"(input logic [7:0] a, b, output logic [15:0] p);\n"
                 f"    approx_mul_mask #(.KEEP(64'h{keep_word(d.keep):016X}), "
-                f".C(16'd{d.C})) u (.a(a), .b(b), .p(p));\n"
+                f".C(16'd{d.C}), .ZG(1'b{d.ZG})) u (.a(a), .b(b), .p(p));\n"
                 f"endmodule\n")
         path = WRAP_DIR / f"{d.module}.sv"
         if not path.exists() or path.read_text() != text:
@@ -285,7 +297,7 @@ def build_luts():
         elif d.family == "trunc":
             luts[d.name] = trunc_lut(d.N)
         elif d.keep is not None:
-            luts[d.name] = mask_lut(d.keep, d.C)
+            luts[d.name] = mask_lut(d.keep, d.C, d.ZG)
         else:
             todo[d.family].append(d)
     for fam, lst in todo.items():
