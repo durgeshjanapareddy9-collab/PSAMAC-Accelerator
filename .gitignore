@@ -26,3 +26,6 @@ obj_dir/
 # Editor files
 .vscode/
 *.swp
+
+# Downloaded papers (copyrighted PDFs): local reading copies only, never committed
+reference_papers/
