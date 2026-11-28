@@ -1,0 +1,230 @@
+% NEWCAS 2027 draft (4 pages + 1 page of references, IEEE conference format).
+% Compile on Overleaf (IEEEtran is built in) or locally with pdflatex.
+% Every number comes from results/study/*.csv (regenerate: make -f study/Makefile all).
+% Wording rules: no "first"/"novel"; F2 is a replication of Vasicek et al. 2019.
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx,booktabs,amsmath,siunitx,url}
+\graphicspath{{../figures/study/}}
+\newcommand{\cifarExact}{84.3}   % results/study/cifar_accuracy.csv (first 2,000 test images)
+\newcommand{\cifarFloat}{85.3}  % float, all 10,000 test images
+\newcommand{\cifarN}{215}
+\newcommand{\cifarBest}{wMSE, $\rho=0.97$}
+
+\begin{document}
+\title{Does the Frequency of the Worst-Case Error Predict Image Quality?\\
+A 538-Multiplier Open-Flow Study of Approximate Multiplier Metrics}
+
+\author{\IEEEauthorblockN{Janapareddy Syam Sriram Durgesh and Sairam Kesanapalli}
+\IEEEauthorblockA{Indian Institute of Information Technology Dharwad, India}}
+% TODO: add the course instructor / guide if they are a co-author.
+
+\maketitle
+
+\begin{abstract}
+Approximate multipliers are usually ranked by error metrics computed over uniformly
+distributed inputs. A recent study also suggested that image quality tracks the
+maximum error distance and how often it occurs. We test both practices on 538
+distinct $8\times8$ unsigned multipliers from eight families, including all 500
+EvoApprox8b circuits. Every design is verified exhaustively from RTL and re-synthesized
+with an open SkyWater~130\,nm flow. On smoothing, signed sharpening, edge detection
+and denoising over 11 images, the frequency of the maximum error is \emph{negatively}
+correlated with quality loss (Spearman $\rho=-0.55$ to $-0.65$), also after
+controlling for the mean error. Error weighted by the workload's operand distribution
+ranks designs best on every filter except edge detection ($\rho=0.96$--$0.99$),
+replicating earlier work at a larger scale. A constant bias correction halves the
+uniform mean error at no area cost, yet degrades CNN accuracy and edge detection,
+because many products have a zero operand. Hardware rankings are robust: area and
+power rankings agree with published 45\,nm data ($\rho\ge0.95$), but Pareto-front
+membership does not carry over.
+\end{abstract}
+
+\section{Introduction}
+Multiply--accumulate dominates the energy of CNN and filtering accelerators, and
+approximate multipliers trade accuracy for area and power. Because evaluating every
+candidate in the target application is expensive, designers rank multipliers by error
+metrics such as the mean error distance (MED), error rate (ER) or worst-case error,
+computed over all $2^{16}$ input pairs with equal weight.
+
+How well such metrics predict application quality has been studied for neural
+networks. Ansari et al.~\cite{ansari2020} and Mo et al.~\cite{mo2024} identify the
+error bias, MED and ER as the most informative features, and Liu et
+al.~\cite{liu2024} find the mean error to correlate best with CNN accuracy over 1,481
+multipliers. Vasicek et al.~\cite{vasicek2019} showed that weighting the error by the
+application's input distribution (WMED) explains why a Gaussian filter tolerates some
+multipliers better than others. For image processing, Rather et
+al.~\cite{rather2025} recently observed that sharpening and edge-detection quality
+followed the maximum error distance (EDmax) and its frequency of occurrence rather
+than MED. That observation rested on three multipliers and two images.
+
+This paper tests these claims at scale with an open and fully reproducible flow:
+\begin{itemize}
+\item a pool of 538 distinct multipliers (8 families, 644 circuits), each verified on all
+  65,536 input pairs at RTL and gate level, and synthesized with Yosys and OpenSTA on
+  sky130 (Sec.~\ref{sec:setup});
+\item a large-pool test of the EDmax-frequency claim (Sec.~\ref{sec:edmax});
+\item uniform versus workload-weighted metrics on five image workloads and two CNNs
+  (Sec.~\ref{sec:metrics});
+\item a case where the cheapest bias correction looks optimal by uniform metrics but
+  harms real workloads (Sec.~\ref{sec:bias});
+\item robustness of hardware rankings to the cell library, process corner and timing
+  constraint (Sec.~\ref{sec:hw}).
+\end{itemize}
+
+\section{Setup}\label{sec:setup}
+\textbf{Design pool.} All 500 approximate EvoApprox8b multipliers~\cite{evoapprox8b} and
+the 36 $8\times8$ unsigned EvoApproxLib circuits~\cite{evoapproxlib}; plus six
+partial-product families built on one verified Dadda tree: column truncation of the
+lowest $N$ columns ($N=1..12$), the same plus a bias constant
+$C=\mathrm{round}(E[\text{dropped value}])$, a zero-gated variant that adds $C$ only when
+both operands are non-zero, BAM-style row/column masks (the break levels of
+Mahdiani et al.~\cite{mahdiani2010} applied to our tree), row perforation and operand
+truncation. Removing duplicate functions leaves 538 designs. The plain EvoApprox8b
+Verilog at the pinned commit is corrupted (undefined cell names in 408 files), so we
+used its clean 45\,nm netlists with behavioural cell models. Every design's RTL matches
+its reference model on all $2^{16}$ pairs. For EvoApprox, the reference is the
+library's own C model, and our MAE and WCE equal the published values for all 536
+circuits.
+
+\textbf{Hardware flow.} Yosys~0.33 and ABC map each design, with input and output
+registers, to sky130\_fd\_sc\_hd (tt, 25\,\si{\celsius}, 1.80\,V). OpenSTA~3.1.0 gives
+the minimum clock period, and power from a gate-level simulation of 5,000 image-filter
+operand pairs whose outputs are all checked against the LUT. The flow is pre-layout. We
+also report the ss/ff corners and an iso-delay run that maps every design with ABC
+to the same delay target.
+
+\textbf{Workloads.} Each product goes through the design's LUT, with signed weights
+handled in sign-magnitude form. The image workloads are a $5\times5$ Gaussian smoothing,
+a signed Laplacian sharpening, and Sobel edge detection on 11 standard test images,
+plus Rather et al.'s noisy-cameraman denoising case~\cite{rather2025}; quality is
+measured as PSNR and SSIM against the exact pipeline. The CNNs are an int8 LeNet on
+MNIST (all designs) and an int8 ResNet-8 on CIFAR-10 for \cifarN{} designs (all non-EvoApprox8b designs plus 100
+EvoApprox8b designs stratified by MED), on the first 2,000 test images (exact int8
+\cifarExact\,\%, float \cifarFloat\,\%).
+
+\textbf{Metrics and statistics.} The uniform metrics are ER, ME, $|$ME$|$, MED, MRED,
+MSE, RMSE, VarE, EDmax, its count, and EDmax$\times$count. The workload-weighted
+versions wMED, $|$wME$|$ and wMSE use the exact pipeline's operand histogram. We
+report Spearman $\rho$ with 2,000-resample bootstrap intervals and leave-one-family-out
+ranges, partial $\rho$ given MED, and matched pairs of designs whose MED differs by at
+most 5\,\%.
+
+\section{Results}
+\subsection{EDmax frequency does not predict image quality}\label{sec:edmax}
+The number of input pairs that hit EDmax correlates \emph{negatively} with quality
+loss on every image workload ($\rho=-0.55$ to $-0.65$), and the sign is the same
+inside every family. A small worst case is usually spread over many pairs. Controlling
+for MED leaves the partial correlation negative ($-0.22$ to $-0.39$).
+EDmax$\times$count is uncorrelated ($|\rho|\le0.23$). Among 2,000--2,300 pairs of
+designs with equal MED ($\pm5$\,\%), the design with fewer EDmax occurrences has the
+better PSNR in 41--58\,\% of pairs, which is close to chance. The observation of
+\cite{rather2025} therefore does not generalize beyond its three designs.
+
+\subsection{Workload-weighted error ranks designs best}\label{sec:metrics}
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{metric_rho.png}
+\caption{Spearman $\rho$ (95\,\% bootstrap CI) between each metric and the quality
+loss; 538 designs. Orange: workload-weighted metrics.}
+\label{fig:rho}
+\end{figure*}
+Fig.~\ref{fig:rho} compares the metrics. On smoothing, Laplacian sharpening and
+denoising, wMED or wMSE reaches $\rho=0.96$--$0.99$, against 0.82--0.89 for the best
+uniform metric, consistent with Vasicek et al.~\cite{vasicek2019}. Edge detection is
+the exception: ER is best ($\rho=0.77$) and wMED is weaker (0.66). On MNIST, 413 of
+538 designs are within $\pm0.1$ percentage points of the exact network and no metric
+exceeds $\rho=0.50$. CIFAR-10 separates the designs well: the workload-weighted wMSE ranks them best
+($\rho=0.97$), ahead of MRED (0.94) and MED (0.89), and EDmax count is again negative
+($-0.59$). Unlike~\cite{liu2024}, $|$ME$|$ is weak (0.61 on CIFAR-10, $\approx0$ on
+MNIST), plausibly because our sign-magnitude products make the errors of positive and
+negative weights cancel.
+
+\subsection{Bias correction: optimal by uniform metrics, harmful in practice}\label{sec:bias}
+\begin{table}[t]
+\centering
+\caption{Truncation (T), +bias constant (C) and zero-gated constant (Z)}
+\label{tab:bias}
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+$N$ & Area & MED & Smooth & Edge & MNIST & CIFAR\\
+ & ($\mu$m$^2$) & & (dB) & (dB) & drop (pp) & drop (pp)\\
+\midrule
+6 T & 1277 & 80.2 & 31.5 & 32.6 & 0.00 & 1.3\\
+6 C & 1270 & 41.8 & 41.6 & 13.3 & 0.00 & 30.2\\
+6 Z & 1305 & 41.1 & 43.1 & 32.3 & 0.01 & 0.8\\
+8 T & 802 & 448 & 19.6 & 27.3 & 0.22 & 58.8\\
+8 C & 801 & 200 & 23.1 & 0.2 & 1.40 & 74.4\\
+8 Z & 841 & 197 & 24.1 & 25.7 & 0.38 & 64.8\\
+\bottomrule
+\end{tabular}
+\end{table}
+Adding $C$ to a truncated product halves MED at essentially no area cost
+(Table~\ref{tab:bias}). Eighteen of the 22 corrected designs (C and Z) lie on the pool-wide MED--area
+Pareto front, and smoothing gains up to 10.6\,dB. However, 48\,\% of the MNIST
+products have a zero activation and 14\,\% of the edge-detection products a zero
+weight, and the multiplier returns $C$ instead of 0 for them. Workload-weighted error
+therefore rises 1.5--2.6$\times$, the CIFAR-10 drop at $N=6$ grows from 1.3 to 30.2
+percentage points, the MNIST drop at $N=9$ grows eleven-fold, and edge PSNR collapses. Gating the constant with a zero detector restores edge detection and the CIFAR-10
+accuracy at $N=6$ (0.8 pp) for 2--7\,\% area, but at $N=8$ the CNNs still prefer plain
+truncation, whose error is closer to a gain error. The uniform MED cannot see any of this. A metric weighted by the
+workload's operand distribution can.
+
+\subsection{Hardware rankings across library, corner and timing}\label{sec:hw}
+Re-synthesized on sky130, the EvoApprox circuits keep their published 45\,nm ranking:
+Spearman $\rho$ is 0.95 for area and 0.98 for power over 500 designs, and 0.985 and
+0.97 over 36 designs. Against each library's own exact circuits, only 3 of the 536
+designs that save area at 45\,nm cost area on sky130. Pareto-front membership is
+fragile, however. Only 15 of the 37 published MED--area Pareto designs remain Pareto
+on sky130 (Jaccard 0.21; 0.56 with a 5\,\% tolerance), which is what a null model
+with the observed 11\,\% re-synthesis scatter predicts. Delay rankings are stable across
+corners ($\rho\ge0.998$, tt vs ss/ff). At iso-delay, where every design is mapped to
+the delay target that makes the exact multiplier close at 3.07\,ns, truncation keeps
+its savings ($N=8$: 56.7\,\% area). Only 49\,\% of the EvoApprox8b circuits (31\,\% of EvoApproxLib) reach that
+period, and their median area grows by 8\,\% (23\,\%).
+
+\section{Threats to validity}
+The flow is pre-layout and uses unit-delay power simulation. The images are 11 skimage
+test images, not Rather et al.'s MR images, which are not public. EvoApprox8b makes up
+80\,\% of the pool; every $\rho$ is also reported with that family left out.
+The BAM-style family applies the same break levels as~\cite{mahdiani2010} to a Dadda
+tree, not to their carry-save array.
+
+\section{Conclusion}
+On 538 exhaustively verified multipliers, the frequency of the worst-case error does
+not predict image quality. Error weighted by the workload's operands does, as earlier
+work found. Corrections chosen by uniform metrics can backfire when operands are often
+zero. Hardware rankings, unlike Pareto labels, survive a change of library. All RTL,
+scripts and results are open.\footnote{Repository link to be added for the camera-ready version.}
+
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{10}
+\bibitem{rather2025} A.~A. Rather, B.~Khurshid, S.~A. Banday, A.~A. Algarni, ``Design of
+high-performance, accurate, and approximate Dadda-tree multipliers for image processing
+applications,'' \emph{Sci. Rep.}, vol.~15, art.~41338, 2025, doi:10.1038/s41598-025-25239-2.
+\bibitem{vasicek2019} Z.~Vasicek, V.~Mrazek, L.~Sekanina, ``Automated circuit
+approximation method driven by data distribution,'' in \emph{Proc. DATE}, 2019,
+pp.~96--101, doi:10.23919/DATE.2019.8714977.
+\bibitem{liu2024} A.~Liu, J.~Han, Q.~Wang, Z.~Mao, H.~Jiang, ``An architectural error
+metric for CNN-oriented approximate multipliers,'' arXiv:2408.12836, 2024.
+\bibitem{mo2024} H.~Mo \emph{et al.}, ``Learning the error features of approximate
+multipliers for neural network applications,'' \emph{IEEE Trans. Comput.}, vol.~73,
+no.~3, pp.~842--856, 2024, doi:10.1109/TC.2023.3345163.
+\bibitem{ansari2020} M.~S. Ansari \emph{et al.}, ``Improving the accuracy and hardware
+efficiency of neural networks using approximate multipliers,'' \emph{IEEE Trans. VLSI
+Syst.}, vol.~28, no.~2, pp.~317--328, 2020, doi:10.1109/TVLSI.2019.2940943.
+\bibitem{mahdiani2010} H.~R. Mahdiani, A.~Ahmadi, S.~M. Fakhraie, C.~Lucas,
+``Bio-inspired imprecise computational blocks for efficient VLSI implementation of
+soft-computing applications,'' \emph{IEEE Trans. Circuits Syst. I}, vol.~57, no.~4,
+pp.~850--862, 2010, doi:10.1109/TCSI.2009.2027626.
+\bibitem{evoapprox8b} V.~Mrazek, R.~Hrbacek, Z.~Vasicek, L.~Sekanina, ``EvoApprox8b:
+Library of approximate adders and multipliers for circuit design and benchmarking of
+approximation methods,'' in \emph{Proc. DATE}, 2017, pp.~258--261,
+doi:10.23919/DATE.2017.7926993.
+\bibitem{evoapproxlib} V.~Mrazek, L.~Sekanina, Z.~Vasicek, ``Libraries of approximate
+circuits: Automated design and application in CNN accelerators,'' \emph{IEEE J. Emerg.
+Sel. Topics Circuits Syst.}, 2020. % complete volume/pages from docs/REFERENCES.md ref 13
+\bibitem{zervakis2025} G.~Zervakis \emph{et al.}, ``Leveraging highly approximated
+multipliers in DNN inference,'' \emph{IEEE Access}, vol.~13, 2025,
+doi:10.1109/ACCESS.2025.3550520.
+\end{thebibliography}
+\end{document}
