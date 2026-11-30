@@ -89,9 +89,12 @@ log. If you fall behind, cut the CNN evaluation first. Keep the baseline compari
 - [x] P3.7 Power with image stimulus + ss/ff corner timing for the pool (study/Makefile power)
 - [x] P3.7b Zero-gated bias correction (compz family, rtl ZG parameter)
 - [x] P3.8 CIFAR-10 ResNet-8 int8 (215 designs, 2,000 images), iso-delay synthesis (ABC_SCRIPT), ss/ff corners
-- [ ] P3.8b PnR subset + SDF power; unsigned-weight CNN variant; full 10k CIFAR test set
+- [x] P3.8b Offset-weight CIFAR-10 comparison (same 215 designs and first 2,000 images)
+- [x] P3.8c OpenROAD PnR subset (24 designs, extracted timing and unit-delay power)
+- [x] P3.8d SDF-timed power on 24 routed designs (5,008 checked outputs per design)
+- [x] P3.8e Full 10,000-image CIFAR-10 evaluation for both encodings (215 designs each)
 - [~] P3.9 Ask Rather et al. for their Design 1/2 RTL or LUT (email drafted: docs/email_rather_et_al.md; team to send)
-- [~] P3.10 Paper draft (NEWCAS 2027, deadline 8 Feb 2027): paper/main.tex complete; compile on Overleaf, trim to 4 pages
+- [~] P3.10 NEWCAS 2027 draft includes full CIFAR-10 and SDF-timed power results. Local PDF in `build/paper/main.pdf`. Submission details remain open.
 
 ## After the course (not due Oct 29)
 - [ ] A1 Add a second approximation family (partial-product perforation, or Mitchell logarithmic)

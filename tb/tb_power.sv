@@ -36,6 +36,13 @@ module tb_power;
     parameter string VCD_FILE    = "build/power.vcd";
     parameter string STIM_FILE   = "";         // "" = uniform random
     parameter string DUMP_FILE   = "";         // "" = no output dump
+`ifdef SDF_TIMING
+    parameter string SDF_FILE    = "";
+    initial begin
+        if (SDF_FILE == "") $fatal(1, "SDF_FILE is required for timed simulation");
+        $sdf_annotate(SDF_FILE, dut);
+    end
+`endif
 
     logic        clk = 0;
     logic [7:0]  a_in = 0, b_in = 0;

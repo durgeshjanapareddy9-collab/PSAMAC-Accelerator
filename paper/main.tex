@@ -1,11 +1,11 @@
-% NEWCAS 2027 draft (4 pages + 1 page of references, IEEE conference format).
+% NEWCAS 2027 draft (IEEE conference format).
 % Compile on Overleaf (IEEEtran is built in) or locally with pdflatex.
 % Every number comes from results/study/*.csv (regenerate: make -f study/Makefile all).
 % Wording rules: no "first"/"novel"; F2 is a replication of Vasicek et al. 2019.
 \documentclass[conference]{IEEEtran}
 \usepackage{graphicx,booktabs,amsmath,siunitx,url}
 \graphicspath{{../figures/study/}}
-\newcommand{\cifarExact}{84.3}   % results/study/cifar_accuracy.csv (first 2,000 test images)
+\newcommand{\cifarExact}{85.03}   % results/study/cifar_full_accuracy.csv
 \newcommand{\cifarFloat}{85.3}  % float, all 10,000 test images
 \newcommand{\cifarN}{215}
 \newcommand{\cifarBest}{wMSE, $\rho=0.97$}
@@ -24,8 +24,8 @@ A 538-Multiplier Open-Flow Study of Approximate Multiplier Metrics}
 Approximate multipliers are usually ranked by error metrics computed over uniformly
 distributed inputs. A recent study also suggested that image quality tracks the
 maximum error distance and how often it occurs. We test both practices on 538
-distinct $8\times8$ unsigned multipliers from eight families, including all 500
-EvoApprox8b circuits. Every design is verified exhaustively from RTL and re-synthesized
+distinct $8\times8$ unsigned multiplier functions drawn from 644 circuits in eight
+families. Every design is verified exhaustively at RTL and re-synthesized
 with an open SkyWater~130\,nm flow. On smoothing, signed sharpening, edge detection
 and denoising over 11 images, the frequency of the maximum error is \emph{negatively}
 correlated with quality loss (Spearman $\rho=-0.55$ to $-0.65$), also after
@@ -58,9 +58,9 @@ than MED. That observation rested on three multipliers and two images.
 
 This paper tests these claims at scale with an open and fully reproducible flow:
 \begin{itemize}
-\item a pool of 538 distinct multipliers (8 families, 644 circuits), each verified on all
-  65,536 input pairs at RTL and gate level, and synthesized with Yosys and OpenSTA on
-  sky130 (Sec.~\ref{sec:setup});
+\item a pool of 538 distinct multipliers (8 families, 644 circuits), each checked on all
+  65,536 input pairs at RTL and characterized with Yosys and OpenSTA on sky130
+  (Sec.~\ref{sec:setup});
 \item a large-pool test of the EDmax-frequency claim (Sec.~\ref{sec:edmax});
 \item uniform versus workload-weighted metrics on five image workloads and two CNNs
   (Sec.~\ref{sec:metrics});
@@ -90,20 +90,28 @@ registers, to sky130\_fd\_sc\_hd (tt, 25\,\si{\celsius}, 1.80\,V). OpenSTA~3.1.0
 the minimum clock period, and power from a gate-level simulation of 5,000 image-filter
 operand pairs whose outputs are all checked against the LUT. The flow is pre-layout. We
 also report the ss/ff corners and an iso-delay run that maps every design with ABC
-to the same delay target.
+to the same delay target. For 24 registered designs, we also run OpenROAD with
+clock-tree synthesis and hold repair and extract parasitics with OpenRCX.
+Routed power uses either unit-delay or typical SDF-annotated gate-level
+activity from the same stimulus at 100\,MHz.
 
-\textbf{Workloads.} Each product goes through the design's LUT, with signed weights
-handled in sign-magnitude form. The image workloads are a $5\times5$ Gaussian smoothing,
+\textbf{Workloads.} Each product goes through the design's LUT. We use
+sign-magnitude for signed coefficients and weights, applying the sign after the
+unsigned product. The image workloads are a $5\times5$ Gaussian smoothing,
 a signed Laplacian sharpening, and Sobel edge detection on 11 standard test images,
 plus Rather et al.'s noisy-cameraman denoising case~\cite{rather2025}; quality is
 measured as PSNR and SSIM against the exact pipeline. The CNNs are an int8 LeNet on
-MNIST (all designs) and an int8 ResNet-8 on CIFAR-10 for \cifarN{} designs (all non-EvoApprox8b designs plus 100
-EvoApprox8b designs stratified by MED), on the first 2,000 test images (exact int8
-\cifarExact\,\%, float \cifarFloat\,\%).
+MNIST (all designs) and an int8 ResNet-8 on CIFAR-10 for \cifarN{} designs
+(all non-EvoApprox8b designs plus 100 EvoApprox8b designs stratified by MED).
+We evaluate both weight encodings on all 10,000 CIFAR-10 test images. The
+exact int8 baseline is \cifarExact\,\% for both encodings, and the float model
+scores \cifarFloat\,\%. Offset encoding passes $w+128$ to the unsigned LUT and
+subtracts $128a$ exactly for activation $a$.
 
 \textbf{Metrics and statistics.} The uniform metrics are ER, ME, $|$ME$|$, MED, MRED,
 MSE, RMSE, VarE, EDmax, its count, and EDmax$\times$count. The workload-weighted
-versions wMED, $|$wME$|$ and wMSE use the exact pipeline's operand histogram. We
+versions wMED, $|$wME$|$ and wMSE use the exact pipeline's operand histogram,
+estimated from the first 500 images for each CIFAR-10 encoding. We
 report Spearman $\rho$ with 2,000-resample bootstrap intervals and leave-one-family-out
 ranges, partial $\rho$ given MED, and matched pairs of designs whose MED differs by at
 most 5\,\%.
@@ -123,8 +131,10 @@ better PSNR in 41--58\,\% of pairs, which is close to chance. The observation of
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{metric_rho.png}
-\caption{Spearman $\rho$ (95\,\% bootstrap CI) between each metric and the quality
-loss; 538 designs. Orange: workload-weighted metrics.}
+\caption{Spearman $\rho$ (95\,\% bootstrap CI) between error metrics and quality
+loss. Image and MNIST panels use 538 designs. The CIFAR-10 panel uses 215
+designs with sign-magnitude encoding on the full test set. Orange denotes
+workload-weighted metrics.}
 \label{fig:rho}
 \end{figure*}
 Fig.~\ref{fig:rho} compares the metrics. On smoothing, Laplacian sharpening and
@@ -132,16 +142,17 @@ denoising, wMED or wMSE reaches $\rho=0.96$--$0.99$, against 0.82--0.89 for the 
 uniform metric, consistent with Vasicek et al.~\cite{vasicek2019}. Edge detection is
 the exception: ER is best ($\rho=0.77$) and wMED is weaker (0.66). On MNIST, 413 of
 538 designs are within $\pm0.1$ percentage points of the exact network and no metric
-exceeds $\rho=0.50$. CIFAR-10 separates the designs well: the workload-weighted wMSE ranks them best
-($\rho=0.97$), ahead of MRED (0.94) and MED (0.89), and EDmax count is again negative
-($-0.59$). Unlike~\cite{liu2024}, $|$ME$|$ is weak (0.61 on CIFAR-10, $\approx0$ on
-MNIST), plausibly because our sign-magnitude products make the errors of positive and
-negative weights cancel.
+exceeds $\rho=0.50$. With sign-magnitude CIFAR-10 weights, wMSE ranks the designs
+best ($\rho=0.98$), ahead of MRED (0.94) and MED (0.89). With offset encoding,
+$|$wME$|$ reaches $\rho=0.724$ and wMSE drops to 0.684. EDmax count is negative
+in both schemes ($-0.59$ and $-0.66$). Unweighted $|$ME$|$ is weaker in both
+(0.60 and 0.59), and near zero on MNIST.
 
 \subsection{Bias correction: optimal by uniform metrics, harmful in practice}\label{sec:bias}
 \begin{table}[t]
 \centering
-\caption{Truncation (T), +bias constant (C) and zero-gated constant (Z)}
+\caption{Truncation (T), fixed correction (C), and zero-gated correction (Z).
+CIFAR-10 drops use sign-magnitude weights.}
 \label{tab:bias}
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lrrrrrr@{}}
@@ -149,12 +160,12 @@ negative weights cancel.
 $N$ & Area & MED & Smooth & Edge & MNIST & CIFAR\\
  & ($\mu$m$^2$) & & (dB) & (dB) & drop (pp) & drop (pp)\\
 \midrule
-6 T & 1277 & 80.2 & 31.5 & 32.6 & 0.00 & 1.3\\
-6 C & 1270 & 41.8 & 41.6 & 13.3 & 0.00 & 30.2\\
-6 Z & 1305 & 41.1 & 43.1 & 32.3 & 0.01 & 0.8\\
-8 T & 802 & 448 & 19.6 & 27.3 & 0.22 & 58.8\\
-8 C & 801 & 200 & 23.1 & 0.2 & 1.40 & 74.4\\
-8 Z & 841 & 197 & 24.1 & 25.7 & 0.38 & 64.8\\
+6 T & 1277 & 80.2 & 31.5 & 32.6 & 0.00 & 2.90\\
+6 C & 1270 & 41.8 & 41.6 & 13.3 & 0.00 & 30.32\\
+6 Z & 1305 & 41.1 & 43.1 & 32.3 & 0.01 & 1.07\\
+8 T & 802 & 448 & 19.6 & 27.3 & 0.22 & 59.81\\
+8 C & 801 & 200 & 23.1 & 0.2 & 1.40 & 75.03\\
+8 Z & 841 & 197 & 24.1 & 25.7 & 0.38 & 66.57\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -163,11 +174,17 @@ Adding $C$ to a truncated product halves MED at essentially no area cost
 Pareto front, and smoothing gains up to 10.6\,dB. However, 48\,\% of the MNIST
 products have a zero activation and 14\,\% of the edge-detection products a zero
 weight, and the multiplier returns $C$ instead of 0 for them. Workload-weighted error
-therefore rises 1.5--2.6$\times$, the CIFAR-10 drop at $N=6$ grows from 1.3 to 30.2
-percentage points, the MNIST drop at $N=9$ grows eleven-fold, and edge PSNR collapses. Gating the constant with a zero detector restores edge detection and the CIFAR-10
-accuracy at $N=6$ (0.8 pp) for 2--7\,\% area, but at $N=8$ the CNNs still prefer plain
-truncation, whose error is closer to a gain error. The uniform MED cannot see any of this. A metric weighted by the
-workload's operand distribution can.
+therefore rises 1.5--2.6$\times$, the CIFAR-10 drop at $N=6$ grows from 2.90 to 30.32
+percentage points with sign-magnitude, the MNIST drop at $N=9$ grows eleven-fold,
+and edge PSNR collapses. Gating the constant with a zero detector restores edge
+detection and limits the sign-magnitude CIFAR-10 loss at $N=6$ to 1.07 points,
+for 2--7\,\% area. At $N=8$ the sign-magnitude CNNs still prefer plain
+truncation, whose error is closer to a gain error. The encoding changes the
+size of this effect: at $N=6$, plain truncation loses 2.90 percentage points with
+sign-magnitude weights and 75.03 with offset encoding. Zero-gated correction
+reduces the offset-encoding loss to 3.50 points. Applying the sign after an
+unsigned product can cancel signed errors, while offset encoding retains their
+sign and exposes the one-sided truncation bias.
 
 \subsection{Hardware rankings across library, corner and timing}\label{sec:hw}
 Re-synthesized on sky130, the EvoApprox circuits keep their published 45\,nm ranking:
@@ -182,8 +199,20 @@ the delay target that makes the exact multiplier close at 3.07\,ns, truncation k
 its savings ($N=8$: 56.7\,\% area). Only 49\,\% of the EvoApprox8b circuits (31\,\% of EvoApproxLib) reach that
 period, and their median area grows by 8\,\% (23\,\%).
 
+All 24 routed designs had positive setup and hold slack at 10\,ns and zero
+detailed-router violations. Each routed netlist matched the reference LUT on
+all 5,008 simulated outputs. The pre- and post-route rankings agree for cell
+area ($\rho=0.993$), minimum period (0.997), and estimated power (0.922).
+Compared with the exact registered multiplier, post-route truncation at $N=8$
+reduces cell area by 46.9\,\%, minimum period by 21.5\,\%, and estimated power
+at 100\,MHz by 53.3\,\% with unit-delay activity. SDF timing raises estimated
+power by 0.12--11.37\,\% across the 24 designs (median 3.68\,\%). At $N=8$,
+timed power is 205.0\,$\mu$W, versus 460.6\,$\mu$W for the exact design.
+
 \section{Threats to validity}
-The flow is pre-layout and uses unit-delay power simulation. The images are 11 skimage
+The routed subset uses one process corner. The SDF model averages typical
+delays of duplicate unconditional arcs for a pin pair. The remaining circuit
+designs are evaluated before layout. The images are 11 skimage
 test images, not Rather et al.'s MR images, which are not public. EvoApprox8b makes up
 80\,\% of the pool; every $\rho$ is also reported with that family left out.
 The BAM-style family applies the same break levels as~\cite{mahdiani2010} to a Dadda

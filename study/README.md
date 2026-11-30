@@ -45,7 +45,7 @@ make -f study/Makefile all JOBS=14
 ```
 
 `all` runs: pool, verify, apps (images + MNIST), cifar (ResNet-8, trains once),
-metrics, analysis, ppa, power (+ ss/ff corners), iso (iso-delay synthesis),
+cifar_offset, metrics, analysis, ppa, power (+ ss/ff corners), iso (iso-delay synthesis),
 portability and figures. Each step re-runs only when its inputs change.
 
 | step | script | output |
@@ -57,11 +57,43 @@ portability and figures. Each step re-runs only when its inputs change.
 | metrics | `study/metrics.py` | `results/study/error_metrics.csv` |
 | analysis | `study/analysis.py` | `results/study/metric_correlation.csv`, `rather_test.csv` |
 | cifar | `study/cifar.py` | `results/study/cifar_accuracy.csv`, `cifar_resnet8.pt` |
+| cifar_offset | `study/cifar.py --encoding offset` | `results/study/cifar_offset_accuracy.csv` |
+| cifar_full | `study/cifar.py --images 10000` for both encodings | `results/study/cifar_full_accuracy.csv`, `cifar_offset_full_accuracy.csv` |
 | ppa | `study/ppa.py` | `results/study/ppa.csv` |
 | power | `study/ppa.py --power --corners ...` | `results/study/ppa_power.csv` (power, ss/ff delay) |
 | iso | `study/ppa.py --iso-ps 2500` | `results/study/ppa_iso2500.csv` |
+| pnr | `study/pnr.py` + `study/pnr.tcl` | `results/study/pnr.csv`, routed netlists and SPEF in `build/study/pnr/` |
+| glitch_power | `study/glitch.py` + `study/sdf.tcl` | `results/study/glitch_power.csv` |
 | portability | `study/portability.py` | `results/study/portability*.csv` |
 | figures | `study/figures.py` | `figures/study/*.png` |
+
+Run the physical-design subset separately with OpenROAD available on `PATH`:
+
+```
+make -f study/Makefile pnr JOBS=4
+```
+
+`OPENROAD=/path/to/openroad` selects a different executable. The routed netlist
+is simulated against the same image stimulus and LUT as the synthesized netlist.
+OpenSTA estimates post-route power from that unit-delay activity and extracted
+parasitics. The separate SDF power target uses Icarus 13 with `-ginterconnect`
+and the same routed netlists, extracted capacitance, and 5,000 measured cycles.
+Point `IVERILOG` and `VVP` to the Icarus 13 binaries when the system version is older.
+
+```
+make -f study/Makefile glitch_power JOBS=2 IVERILOG=/path/to/iverilog VVP=/path/to/vvp
+```
+
+The SDF flow uses typical delays, averages duplicate unconditional IOPATHs
+for the same pin pair, and omits constant-driver interconnect that has settled
+before recording. Setup and hold use the post-route STA results. The physical
+flow omits the power grid and sign-off DRC/LVS.
+
+Run `make -f study/Makefile cifar_full` to evaluate the original 215-design
+subset with both encodings on all 10,000 images. Each design is checked against
+its previous accuracy on the first 2,000 images. Interrupted runs resume from
+the checkpoints in `build/study/cifar_full/`. `CIFAR_CUDA_JOBS=1` adds an
+optional CUDA worker when CuPy and its CUDA runtime are available.
 
 ## Notes and caveats
 

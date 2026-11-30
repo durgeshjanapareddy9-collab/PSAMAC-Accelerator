@@ -654,3 +654,94 @@ corner, less so to the timing constraint.*
   - the unsigned-weight CNN variant (to settle the |ME| question);
   - the full 10,000-image CIFAR test set;
   - ideally Rather et al.'s Design 1/2 LUTs.
+
+## 12. Phase 3 follow-up (30 Nov 2026)
+
+### 12.1 CIFAR-10 weight encoding
+
+The offset run finished for the same 215 designs and first 2,000 CIFAR-10 test
+images as the sign-magnitude run. Both encodings give an exact int8 baseline
+of 84.25%. Offset encoding sends `w + 128` to the unsigned multiplier and
+subtracts `128 × a` exactly for activation `a`. The two paths agree with exact
+arithmetic but accumulate approximation errors differently.
+
+| N = 6 variant | Sign-magnitude loss (pp) | Offset loss (pp) |
+|---|---:|---:|
+| Plain truncation | 1.30 | 74.50 |
+| Fixed correction | 30.25 | 70.25 |
+| Zero-gated correction | 0.75 | 3.70 |
+
+In the offset run, 179 of 215 designs lose more than five points. The largest
+positive observed metric correlation is for absolute workload-weighted bias
+(`abs_wME`, Spearman 0.646, 95% bootstrap interval 0.526–0.746). Workload-weighted
+MSE falls from 0.973 with sign-magnitude to 0.605 with offset (interval
+0.486–0.706). The intervals for the two offset metrics overlap. This shows
+that encoding matters for both accuracy and the observed metric ranking.
+Uniform absolute bias reaches 0.578 in the offset run.
+
+See `results/study/cifar_offset_accuracy.csv` and
+`results/study/metric_correlation.csv`. The accuracy comparison uses a fixed
+subset from one model checkpoint. The weighted metrics use operand histograms
+from the exact model on the first 500 test images.
+
+### 12.2 Sky130 place-and-route subset
+
+OpenROAD routed 24 registered multiplier designs at the typical corner with a
+10 ns clock constraint. The flow built the clock tree, repaired hold timing,
+and extracted routed parasitics with OpenRCX. Each design had zero violations
+in the detailed router and positive setup and hold slack. The worst setup and
+hold margins across the subset were 2.635 ns and 0.279 ns. On every routed
+netlist, all 5,008 simulated products matched the reference LUT and every pin
+was annotated for power estimation.
+
+| Post-route metric | Exact | N = 8 truncation | Reduction |
+|---|---:|---:|---:|
+| Standard-cell area (µm²) | 2,810.2 | 1,492.7 | 46.88% |
+| Minimum clock period (ns) | 4.510 | 3.540 | 21.50% |
+| Estimated power at 100 MHz (µW) | 435.34 | 203.50 | 53.25% |
+
+The pre- to post-route Spearman correlations were 0.993 for cell area, 0.997
+for minimum period, and 0.922 for estimated power. See `results/study/pnr.csv`.
+The unit-delay power baseline uses routed-netlist activity and extracted wire
+capacitance.
+
+### 12.3 SDF-timed switching and power
+
+The same 24 routed designs were simulated at 100 MHz for 5,000 measured
+cycles using the same image stimulus. OpenSTA produced typical SDF delays
+from the routed netlist and OpenRCX SPEF. Icarus Verilog 13 back-annotated the
+propagation and interconnect delays. When the SDF exporter emitted several
+unconditional records for one pin pair, we averaged the typical rise and
+fall delays separately. Tied branches settle before measurement. Dynamic
+output aliases retain each extracted branch delay in the simulation netlist.
+
+All 24 simulations matched the reference LUT for all 5,008 checked outputs,
+and OpenSTA accounted for activity on every pin. An exact-design control
+with all propagation delays set to zero had no off-clock combinational
+transitions or pulse edges. SDF-timed total power was
+0.12–11.37% higher than the unit-delay estimate (median 3.68%). The exact
+design rose from 435.34 to 460.58 µW. At N = 8 it rose from 203.50 to
+204.95 µW, keeping a 55.5% power reduction versus the exact design. This is a
+typical-corner estimate with post-route timing and extracted loads. Physical
+sign-off remains open. See `results/study/glitch_power.csv`.
+
+### 12.4 Full CIFAR-10 test set
+
+Both encodings were evaluated on all 10,000 test images with the same 215
+multiplier designs and ResNet-8 checkpoint. The exact int8 result was 85.03%
+for both encodings, against 85.28% for float. Every design reproduced its
+previous accuracy on the first 2,000 images.
+
+| N = 6 variant | Sign-magnitude loss (pp) | Offset loss (pp) |
+|---|---:|---:|
+| Plain truncation | 2.90 | 75.03 |
+| Fixed correction | 30.32 | 71.56 |
+| Zero-gated correction | 1.07 | 3.50 |
+
+The median loss was 10.27 points with sign-magnitude and 74.97 with offset.
+132 designs lost more than 5 points with sign-magnitude, compared with 180
+with offset. The workload-weighted MSE correlation was 0.98 in sign-magnitude
+and 0.684 in offset. Absolute workload-weighted bias reached 0.724 in offset.
+See `results/study/cifar_full_accuracy.csv`,
+`results/study/cifar_offset_full_accuracy.csv`, and
+`results/study/metric_correlation.csv`.

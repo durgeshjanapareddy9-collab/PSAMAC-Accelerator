@@ -8,6 +8,7 @@ Quality loss (higher = worse), per workload:
     denoise                   -PSNR and 1 - SSIM on Rather et al.'s noisy cameraman
     mnist                     top-1 drop in percentage points vs exact int8
     cifar                     same, ResNet-8 on CIFAR-10 (subset of designs, study/cifar.py)
+    cifar_offset              same network with offset-encoded (unsigned) weights
   An output identical to the exact one has PSNR = inf; it is capped at 100 dB.
 
 Three tests:
@@ -39,7 +40,8 @@ from study.pool import REPO, RESULTS
 
 UNIFORM = ["ER", "abs_ME", "MED", "MRED", "MSE", "RMSE", "VarE", "EDmax", "EDmax_count",
            "EDmax_freq", "WCRE"]
-WORKLOADS = ["smooth", "sharpen", "sharpen_lap", "edge", "denoise", "mnist", "cifar"]
+WORKLOADS = ["smooth", "sharpen", "sharpen_lap", "edge", "denoise", "mnist", "cifar",
+             "cifar_offset"]
 RNG = np.random.default_rng(0)
 BOOT = 2000
 
@@ -61,6 +63,14 @@ def load():
     cifar_path = RESULTS / "cifar_accuracy.csv"
     if cifar_path.exists():        # a subset of the pool only (see study/cifar.py)
         q["cifar:top1_drop_pp"] = pd.read_csv(cifar_path).set_index("design")["drop_pp"]
+    off_path = RESULTS / "cifar_offset_accuracy.csv"
+    if off_path.exists():          # same network, weights as unsigned w + 128
+        q["cifar_offset:top1_drop_pp"] = pd.read_csv(off_path).set_index("design")["drop_pp"]
+    for workload in ("cifar", "cifar_offset"):
+        path = RESULTS / f"{workload}_full_accuracy.csv"
+        if path.exists():
+            full = pd.read_csv(path).set_index("design")
+            q[f"{workload}:full_top1_drop_pp"] = full["drop_pp"]
     q = pd.DataFrame(q).reindex(keep)
     for wl in WORKLOADS:
         if f"wME_{wl}" in err:

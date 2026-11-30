@@ -94,8 +94,9 @@ def quality_vs_med():
 
 def metric_rho():
     c = pd.read_csv(RESULTS / "metric_correlation.csv")
+    cifar = "cifar:full_top1_drop_pp" if (c.target == "cifar:full_top1_drop_pp").any() else "cifar:top1_drop_pp"
     targets = [t for t in ["smooth:PSNR_loss", "sharpen_lap:PSNR_loss", "edge:PSNR_loss",
-                           "denoise:PSNR_loss", "mnist:top1_drop_pp", "cifar:top1_drop_pp"]
+                           "denoise:PSNR_loss", "mnist:top1_drop_pp", cifar]
                if t in set(c.target)]
     metrics = ["ER", "abs_ME", "MED", "MRED", "RMSE", "VarE", "EDmax", "EDmax_count", "EDmax_freq"]
     fig, axes = plt.subplots(1, len(targets), figsize=(3.2 * len(targets), 3.9),
@@ -103,10 +104,10 @@ def metric_rho():
     for ax, t in zip(np.atleast_1d(axes), targets):
         d = c[c.target == t].set_index("metric")
         wl = t.split(":")[0]
-        ms = metrics + [m for m in (f"wMED_{wl}", f"abs_wME_{wl}") if m in d.index]
+        ms = metrics + [m for m in (f"wMED_{wl}", f"abs_wME_{wl}", f"wMSE_{wl}") if m in d.index]
         d = d.loc[ms]
         y = np.arange(len(ms))
-        colors = ["#257de0" if not m.startswith(("wMED", "abs_wME")) else "#f47230" for m in ms]
+        colors = ["#257de0" if not m.startswith(("wMED", "abs_wME", "wMSE")) else "#f47230" for m in ms]
         ax.barh(y, d.spearman, height=0.6, color=colors)
         ax.errorbar(d.spearman, y, xerr=[d.spearman - d.ci_lo, d.ci_hi - d.spearman],
                     fmt="none", ecolor=INK, elinewidth=0.8, capsize=2)

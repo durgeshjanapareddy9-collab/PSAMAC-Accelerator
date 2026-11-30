@@ -11,8 +11,9 @@
 #      cell pin (the VCD includes cell pins, see tb/tb_power.sv).
 #   3. report_power adds up, per cell: internal power (inside the cell),
 #      switching power (charging the capacitance it drives) and leakage.
-#   Corner: the liberty file in LIB (tt, 25 C, 1.80 V). Pre-layout: no wire
-#   capacitance, ideal clock. Zero-delay simulation: glitches are not counted.
+#   Corner: the liberty file in LIB (tt, 25 C, 1.80 V). Pre-layout uses an
+#   ideal clock and no wire capacitance. POWER_SPEF enables routed parasitics
+#   and a propagated clock. Power activity depends on the simulation delays.
 
 read_liberty $::env(LIB)
 read_verilog $::env(NETLIST)
@@ -21,6 +22,10 @@ link_design  [expr {[info exists ::env(TOP)] ? $::env(TOP) : "mul_wrap"}]
 
 # Same constraints as timing; the clock period comes from CLK_NS.
 read_sdc     [file join [file dirname [info script]] mul_wrap.sdc]
+if {[info exists ::env(POWER_SPEF)]} {
+    read_spef $::env(POWER_SPEF)
+    set_propagated_clock [all_clocks]
+}
 
 read_vcd -scope $::env(SCOPE) $::env(VCD)
 
