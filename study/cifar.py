@@ -28,13 +28,20 @@ small families plus 100 EvoApprox8b designs stratified by MED (10 per decile,
 seed 0). The subset is listed in the output CSV.
 
 Writes results/study/cifar_accuracy.csv and build/study/hist/cifar.npz (the
-pair histogram for the workload-weighted metrics).
+pair histogram for the workload-weighted metrics); with --encoding offset,
+cifar_offset_accuracy.csv and cifar_offset.npz (weights as unsigned w + 128).
 Usage:  python -m study.cifar [--train] [--jobs 12] [--images 10000]
 """
 
 import argparse
+import json
+import os
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import ExitStack
+from hashlib import file_digest, sha256
+from multiprocessing import get_context
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -204,19 +211,57 @@ def im2col(x, k, pad, stride):
     return cols.transpose(0, 2, 3, 1, 4, 5).reshape(n * ho * wo, c * k * k), (n, ho, wo)
 
 
-def lut_matmul(acts, wq, table):
-    """acc[n, o] = sum_k sign(wq[o,k]) * table[acts[n,k], |wq[o,k]|]  (exact integers)."""
-    n, K = acts.shape
-    G = (np.sign(wq).T[:, None, :] * table[:, np.abs(wq).T].transpose(1, 0, 2))
-    G = G.reshape(K * 256, -1).astype(np.float64)
-    cols = (np.arange(K) * 256 + acts).ravel()
-    X = sp.csr_matrix((np.ones(n * K), cols, np.arange(0, n * K + 1, K)), shape=(n, K * 256))
-    return np.rint(X @ G).astype(np.int64)
+# How a signed int8 weight goes through the unsigned 8x8 multiplier:
+#   "signmag": sign(w) * LUT[a, |w|]               (sign applied after the multiplier)
+#   "offset":  LUT[a, w + 128] - 128 * a           (offset/zero-point encoding: every
+#              weight is an unsigned 1..255 operand; the 128*a term is an exact
+#              shift, as in asymmetric quantization, Jacob et al. 2018)
+# With "signmag" the multiplier's errors on positive and negative weights enter
+# with opposite signs; with "offset" they all enter with the same sign.
+ENC = {"mode": "signmag"}
+TAG = {"signmag": "cifar", "offset": "cifar_offset"}     # output / histogram names
 
 
-def conv(x, L, table, check):
+def lut_kernel(wq, table):
+    """Build signed product rows for each (input position, activation)."""
+    table = table.astype(np.int32, copy=False)
+    if ENC["mode"] == "offset":
+        products = table[:, (wq + 128).T].transpose(1, 0, 2)
+        products -= 128 * np.arange(256, dtype=np.int32)[None, :, None]
+    else:
+        products = table[:, np.abs(wq).T].transpose(1, 0, 2)
+        products *= np.sign(wq).astype(np.int32).T[:, None, :]
+    zero = products[:, :1, :].copy()
+    products -= zero
+    values = np.ascontiguousarray(products.reshape(wq.shape[1] * 256, -1))
+    return values, zero.sum(axis=0, dtype=np.int32)
+
+
+def lut_matmul(acts, wq, table, kernels=None):
+    """Sum exact integer LUT products, with each zero-activation term included in the base."""
+    if kernels is None:
+        values, zero = lut_kernel(wq, table)
+    else:
+        key = id(wq)
+        if key not in kernels:
+            kernels[key] = lut_kernel(wq, table)
+        values, zero = kernels[key]
+    n, width = acts.shape
+    flat = acts.ravel()
+    nonzero = np.flatnonzero(flat)
+    cols = (nonzero % width) * 256 + flat[nonzero]
+    indptr = np.empty(n + 1, dtype=np.int32)
+    indptr[0] = 0
+    np.cumsum(np.bincount(nonzero // width, minlength=n), out=indptr[1:])
+    counts = np.ones(nonzero.size, dtype=np.int32)
+    lookup = sp.csr_matrix((counts, cols, indptr), shape=(n, values.shape[0]))
+    # At most 576 terms of magnitude below 2**17 in any layer, within int32.
+    return (lookup @ values + zero).astype(np.int64)
+
+
+def conv(x, L, table, check, kernels=None):
     cols, (n, ho, wo) = im2col(x, L["k"], L["pad"], L["stride"])
-    acc = lut_matmul(cols, L["wq"], table)
+    acc = lut_matmul(cols, L["wq"], table, kernels)
     if check:
         assert np.array_equal(acc, cols @ L["wq"].T), "exact LUT != integer matmul"
     acc = acc + L["bq"]
@@ -227,24 +272,25 @@ def requant(acc, mult):
     return np.clip(np.rint(acc * mult), 0, 255).astype(np.int64)
 
 
-def int_inference(images, q, table, check=False):
+def int_inference(images, q, table, check=False, kernels=None):
     s = q["s"]
     L = q["stem"]
-    x = requant(conv(images.astype(np.int64), L, table, check), L["s_in"] * L["s_w"] / s["stem"])
+    x = requant(conv(images.astype(np.int64), L, table, check, kernels),
+                L["s_in"] * L["s_w"] / s["stem"])
     for k in range(3):
         c1, c2, s_x = q[f"b{k}.c1"], q[f"b{k}.c2"], q[f"b{k}.s_x"]
-        h = requant(conv(x, c1, table, check), c1["s_in"] * c1["s_w"] / s[f"b{k}.h"])
-        acc = conv(h, c2, table, check)
+        h = requant(conv(x, c1, table, check, kernels), c1["s_in"] * c1["s_w"] / s[f"b{k}.h"])
+        acc = conv(h, c2, table, check, kernels)
         s_acc = c2["s_in"] * c2["s_w"]                                  # accumulator scale
         if f"b{k}.sc" in q:
             sc = q[f"b{k}.sc"]
-            res = conv(x, sc, table, check) * (sc["s_in"] * sc["s_w"] / s_acc)
+            res = conv(x, sc, table, check, kernels) * (sc["s_in"] * sc["s_w"] / s_acc)
         else:
             res = x * (s_x / s_acc)
         x = requant(acc + np.rint(res).astype(np.int64), s_acc / s[f"b{k}.out"])
     pooled = np.rint(x.mean(axis=(2, 3))).astype(np.int64)            # n x 64, uint8 scale kept
     L = q["fc"]
-    acc = lut_matmul(pooled, L["wq"], table) + L["bq"]
+    acc = lut_matmul(pooled, L["wq"], table, kernels) + L["bq"]
     return acc.argmax(axis=1)
 
 
@@ -253,23 +299,65 @@ def int_inference(images, q, table, check=False):
 _W = {}
 
 
-def _init(n_images):
+def _init(n_images, enc="signmag", prefix_images=0, use_cuda=False):
+    ENC["mode"] = enc
     torch.set_num_threads(1)
     _, _, xte, yte = cifar()
     model = ResNet8()
     model.load_state_dict(torch.load(WEIGHTS))
     model.eval()
     xtr = cifar()[0]
-    _W.update(q=quantize(model, xtr[:2000]), x=xte[:n_images], y=yte[:n_images])
+    _W.update(q=quantize(model, xtr[:2000]), x=xte[:n_images], y=yte[:n_images],
+              prefix_images=prefix_images)
+    _W["cuda"] = None
+    if use_cuda:
+        from study.cifar_cuda import Inference
+        _W["cuda"] = Inference
 
 
 def top1(name):
     table = EXACT if name == "exact" else pool.get_lut(name)
-    x, y = _W["x"], _W["y"]
-    pred = np.concatenate([int_inference(x[i:i + BATCH], _W["q"], table,
-                                         check=(name == "exact" and i == 0))
-                           for i in range(0, len(x), BATCH)])
-    return {"design": name, "top1": float((pred == y).mean())}
+    x, y, q = _W["x"], _W["y"], _W["q"]
+    if _W["cuda"] is not None:
+        predictor = _W["cuda"](q, table, lut_kernel)
+        pred = np.concatenate([predictor.predict(x[i:i + BATCH]) for i in range(0, len(x), BATCH)])
+        reference = int_inference(x[:12], q, table, check=(name == "exact"))
+        if not np.array_equal(pred[:len(reference)], reference):
+            raise RuntimeError(f"CUDA and CPU predictions disagree for {name}")
+    else:
+        kernels = {}
+        pred = np.concatenate([int_inference(x[i:i + BATCH], q, table,
+                                             check=(name == "exact" and i == 0), kernels=kernels)
+                               for i in range(0, len(x), BATCH)])
+    correct = pred == y
+    row = {"design": name, "top1": float(correct.mean())}
+    if _W["prefix_images"]:
+        row["prefix_top1"] = float(correct[:_W["prefix_images"]].mean())
+    return row
+
+
+def evaluate(names, args, prefix_images):
+    """Keep CPU and optional CUDA workers fed from one ordered design queue."""
+    remaining = iter(names)
+    with ExitStack() as stack:
+        pending = {}
+        init = (args.images, args.encoding, prefix_images)
+        for count, use_cuda in ((args.jobs, False), (args.cuda_jobs, True)):
+            if not count:
+                continue
+            options = {"mp_context": get_context("spawn")} if use_cuda else {}
+            executor = stack.enter_context(ProcessPoolExecutor(count, initializer=_init,
+                                                               initargs=(*init, use_cuda), **options))
+            for name in (next(remaining, None) for _ in range(count)):
+                if name is not None:
+                    pending[executor.submit(top1, name)] = executor
+        while pending:
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                executor = pending.pop(future)
+                yield future.result()
+                if (name := next(remaining, None)) is not None:
+                    pending[executor.submit(top1, name)] = executor
 
 
 def subset():
@@ -295,7 +383,10 @@ def write_hist(q, x):
         hk = np.stack([np.bincount(acts[:, k], minlength=256) for k in range(acts.shape[1])])
         for o in range(wq.shape[0]):
             for k in range(wq.shape[1]):
-                (pos if wq[o, k] >= 0 else neg)[:, abs(wq[o, k])] += hk[k]
+                if ENC["mode"] == "offset":     # unsigned operand w + 128, error sign kept
+                    pos[:, wq[o, k] + 128] += hk[k]
+                else:
+                    (pos if wq[o, k] >= 0 else neg)[:, abs(wq[o, k])] += hk[k]
 
     s = q["s"]
     x = x.astype(np.int64)
@@ -319,7 +410,7 @@ def write_hist(q, x):
     add(np.rint(x.mean(axis=(2, 3))).astype(np.int64), q["fc"]["wq"])
     HIST_DIR.mkdir(parents=True, exist_ok=True)
     tot = pos.sum() + neg.sum()
-    np.savez_compressed(HIST_DIR / "cifar.npz", pos=pos / tot, neg=neg / tot)
+    np.savez_compressed(HIST_DIR / f"{TAG[ENC['mode']]}.npz", pos=pos / tot, neg=neg / tot)
 
 
 def main():
@@ -327,11 +418,23 @@ def main():
     p.add_argument("--train", action="store_true", help="(re)train even if weights exist")
     p.add_argument("--epochs", type=int, default=30)
     p.add_argument("--jobs", type=int, default=12)
+    p.add_argument("--cuda-jobs", type=int, default=0, help="additional CuPy workers on one CUDA GPU")
     p.add_argument("--images", type=int, default=2000,
                    help="first N test images (all designs see the same images)")
     p.add_argument("--designs", help="comma-separated designs instead of the default subset")
+    p.add_argument("--encoding", choices=["signmag", "offset"], default="signmag",
+                   help="how signed weights use the unsigned multiplier (see ENC)")
+    p.add_argument("--out", type=Path, help="write accuracies to a separate CSV")
+    p.add_argument("--checkpoint", type=Path, help="save and resume completed design evaluations")
+    p.add_argument("--verify-prefix", type=Path,
+                   help="verify each design on the initial images against an existing results CSV")
     args = p.parse_args()
+    if min(args.jobs, args.cuda_jobs) < 0 or args.jobs + args.cuda_jobs == 0:
+        p.error("at least one CPU or CUDA worker is required")
+    ENC["mode"] = args.encoding
     xtr, ytr, xte, yte = cifar()
+    if not 1 <= args.images <= len(xte):
+        p.error(f"--images must be between 1 and {len(xte)}")
     if args.train or not WEIGHTS.exists():
         torch.set_num_threads(14)
         print(f"training ResNet-8 on CIFAR-10 (float, {args.epochs} epochs, seed {SEED}) ...")
@@ -345,17 +448,67 @@ def main():
     write_hist(quantize(model, xtr[:2000]), xte[:500])
 
     names = args.designs.split(",") if args.designs else subset()
+    all_names = ["exact", *names]
+    prefix_images = 0
+    prefix = {}
+    if args.verify_prefix:
+        reference = pd.read_csv(args.verify_prefix).set_index("design")
+        if not reference.index.is_unique or not set(names).issubset(reference.index):
+            p.error("--verify-prefix must contain each design exactly once")
+        if "encoding" in reference and set(reference["encoding"]) != {args.encoding}:
+            p.error("--verify-prefix uses a different weight encoding")
+        if reference["images"].nunique() != 1 or reference["exact_int8_top1"].nunique() != 1:
+            p.error("--verify-prefix must use one image count and exact baseline")
+        prefix_images = int(reference["images"].iloc[0])
+        if not 1 <= prefix_images <= args.images:
+            p.error("--verify-prefix image count exceeds this run")
+        prefix = reference["top1"].to_dict()
+        prefix["exact"] = float(reference["exact_int8_top1"].iloc[0])
+
+    completed = {}
+    run_id = None
+    if args.checkpoint:
+        inputs = sha256()
+        for data in (xtr[:2000], xte[:args.images], yte[:args.images]):
+            inputs.update(np.ascontiguousarray(data).view(np.uint8))
+        with WEIGHTS.open("rb") as stream:
+            weights = file_digest(stream, "sha256").hexdigest()
+        run_id = {"encoding": args.encoding, "images": args.images, "designs": all_names,
+                  "prefix_images": prefix_images, "prefix": prefix, "weights": weights,
+                  "inputs": inputs.hexdigest()}
+        if args.checkpoint.exists():
+            state = json.loads(args.checkpoint.read_text())
+            if state["run"] != run_id:
+                p.error(f"checkpoint was created with different inputs: {args.checkpoint}")
+            completed = state["completed"]
+        args.checkpoint.parent.mkdir(parents=True, exist_ok=True)
+
     t = time.time()
-    with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(args.images,)) as ex:
-        rows = list(ex.map(top1, ["exact"] + names))
-    df = pd.DataFrame(rows)
+    remaining = [name for name in all_names if name not in completed]
+    print(f"{len(completed)}/{len(all_names)} designs already evaluated", flush=True)
+    for row in evaluate(remaining, args, prefix_images):
+        name = row["design"]
+        if prefix and not np.isclose(row["prefix_top1"], prefix[name], atol=1e-12, rtol=0):
+            raise RuntimeError(f"{name} disagrees on the first {prefix_images} images: "
+                               f"{row['prefix_top1']} vs {prefix[name]}")
+        completed[name] = row
+        if args.checkpoint:
+            temporary = args.checkpoint.with_suffix(f".{os.getpid()}.tmp")
+            temporary.write_text(json.dumps({"run": run_id, "completed": completed}))
+            temporary.replace(args.checkpoint)
+            print(f"{len(completed)}/{len(all_names)} {name}: {row['top1']:.4%}", flush=True)
+    df = pd.DataFrame([completed[name] for name in all_names])
     exact = float(df.loc[df.design == "exact", "top1"].iloc[0])
     df = df[df.design != "exact"].copy()
     df["exact_int8_top1"], df["float_top1"], df["images"] = exact, acc_float, args.images
+    df["encoding"] = args.encoding
+    if prefix_images:
+        df["prefix_images"] = prefix_images
     df["drop_pp"] = (exact - df["top1"]) * 100
     tab = pd.read_csv(RESULTS / "pool.csv", keep_default_na=False)[["design", "family"]]
     df = df.merge(tab, on="design")
-    df.to_csv(RESULTS / "cifar_accuracy.csv", index=False)
+    output = args.out or RESULTS / f"{TAG[args.encoding]}_accuracy.csv"
+    df.to_csv(output, index=False)
     print(f"exact int8 top-1 {exact * 100:.2f} % (float {acc_float * 100:.2f} %); "
           f"{len(df)} designs on {args.images} images in {time.time() - t:.0f} s")
     print(df.groupby("family").drop_pp.describe()[["count", "min", "50%", "max"]].round(2))

@@ -6,13 +6,16 @@
 
 include flow/config.mk
 JOBS ?= 14
+OPENROAD ?= openroad
+CIFAR_JOBS ?= 6
+CIFAR_CUDA_JOBS ?= 0
 ISO_PS := 2500
 SYNTH_LIB := build/sky130_fd_sc_hd_synth.lib
 R := results/study
 POOL_SRC := study/pool.py rtl/approx_mul_mask.sv study/evo8b_cells.v
 FETCHED := build/evoapprox8b/LICENSE build/evoapproxlib/LICENSE.md
 
-.PHONY: all fetch pool verify apps cifar metrics analysis ppa portability power iso figures clean
+.PHONY: all fetch pool verify apps cifar cifar_offset cifar_full metrics analysis ppa portability power iso pnr glitch_power figures clean
 
 all: analysis portability power iso figures
 
@@ -38,12 +41,30 @@ cifar: $(R)/cifar_accuracy.csv
 $(R)/cifar_accuracy.csv: $(R)/verification.csv study/cifar.py
 	$(PYTHON) -m study.cifar --jobs $(JOBS)
 
+# The same network with weights encoded as unsigned w + 128 (tests whether the
+# sign-magnitude MAC hides the multiplier's bias).
+cifar_offset: $(R)/cifar_offset_accuracy.csv
+$(R)/cifar_offset_accuracy.csv: $(R)/cifar_accuracy.csv study/cifar.py
+	$(PYTHON) -m study.cifar --encoding offset --jobs $(JOBS)
+
+cifar_full: $(R)/cifar_full_accuracy.csv $(R)/cifar_offset_full_accuracy.csv
+$(R)/cifar_full_accuracy.csv: $(R)/cifar_accuracy.csv study/cifar.py study/cifar_cuda.py
+	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(PYTHON) -u -m study.cifar --images 10000 \
+	    --jobs $(CIFAR_JOBS) --cuda-jobs $(CIFAR_CUDA_JOBS) --verify-prefix "$<" \
+	    --checkpoint build/study/cifar_full/signmag.json --out "$@"
+
+$(R)/cifar_offset_full_accuracy.csv: $(R)/cifar_offset_accuracy.csv study/cifar.py study/cifar_cuda.py
+	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(PYTHON) -u -m study.cifar --images 10000 --encoding offset \
+	    --jobs $(CIFAR_JOBS) --cuda-jobs $(CIFAR_CUDA_JOBS) --verify-prefix "$<" \
+	    --checkpoint build/study/cifar_full/offset.json --out "$@"
+
 metrics: $(R)/error_metrics.csv
-$(R)/error_metrics.csv: $(R)/cnn_accuracy.csv $(R)/cifar_accuracy.csv study/metrics.py
+$(R)/error_metrics.csv: $(R)/cnn_accuracy.csv $(R)/cifar_accuracy.csv $(R)/cifar_offset_accuracy.csv study/metrics.py
 	$(PYTHON) -m study.metrics
 
 analysis: $(R)/rather_test.csv
-$(R)/rather_test.csv: $(R)/error_metrics.csv study/analysis.py
+$(R)/rather_test.csv: $(R)/error_metrics.csv study/analysis.py \
+                    $(wildcard $(R)/cifar_full_accuracy.csv $(R)/cifar_offset_full_accuracy.csv)
 	$(PYTHON) -m study.analysis
 
 $(SYNTH_LIB):
@@ -72,6 +93,18 @@ iso: $(R)/ppa_iso$(ISO_PS).csv
 $(R)/ppa_iso$(ISO_PS).csv: $(R)/verification.csv study/ppa.py flow/synth.tcl | $(SYNTH_LIB)
 	$(PYTHON) -m study.ppa --lib $(LIB) --synth-lib $(SYNTH_LIB) --yosys $(YOSYS) --sta $(STA) \
 	    --power --cell-models $(CELL_MODELS) --iso-ps $(ISO_PS) --jobs $(JOBS) --out $@
+
+pnr: $(R)/pnr.csv
+$(R)/pnr.csv: $(R)/pool.csv study/pnr.py study/pnr.tcl study/ppa.py \
+              flow/synth.tcl flow/mul_wrap.sdc flow/power.tcl flow/power.py | $(SYNTH_LIB)
+	$(PYTHON) -m study.pnr --openroad "$(OPENROAD)" --pdk "$(PDK_ROOT)/$(PDK)" \
+	    --lib "$(LIB)" --synth-lib "$(SYNTH_LIB)" --yosys "$(YOSYS)" --sta "$(STA)" \
+	    --cell-models "$(CELL_MODELS)" --jobs $(JOBS) --out "$@"
+
+glitch_power: $(R)/glitch_power.csv
+$(R)/glitch_power.csv: $(R)/pnr.csv study/glitch.py study/sdf.tcl tb/tb_power.sv flow/power.tcl
+	$(PYTHON) -m study.glitch --lib "$(LIB)" --sta "$(STA)" --cell-models "$(CELL_MODELS)" \
+	    --iverilog "$(IVERILOG)" --vvp "$(VVP)" --jobs $(JOBS) --out "$@"
 
 figures: $(R)/rather_test.csv $(R)/portability.csv study/figures.py
 	$(PYTHON) -m study.figures
